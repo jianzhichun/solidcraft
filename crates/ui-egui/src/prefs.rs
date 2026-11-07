@@ -396,6 +396,15 @@ pub const PAGE_ASSISTANT: usize = 11;
 pub const PAGE_PLUGINS: usize = 12;
 /// What Preferences accepts for `parameter_list_rows`: `parameters.complete` answers at most 200.
 pub const PARAMETER_LIST_ROWS: std::ops::RangeInclusive<u16> = 5..=200;
+/// A host that does not offer these pages (`brand::HIDDEN`): the page list and search skip them, their indexes stay.
+fn hide_assistant_page() -> bool {
+    crate::brand::is_hidden("settings.assistant")
+}
+
+fn hide_plugins_page() -> bool {
+    crate::brand::is_hidden("settings.plugins")
+}
+
 const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_general"),
@@ -405,6 +414,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_GENERAL>,
         defaults: page_defaults::<PAGE_GENERAL>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_appearance"),
@@ -414,6 +424,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_APPEARANCE>,
         defaults: page_defaults::<PAGE_APPEARANCE>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_layout"),
@@ -423,6 +434,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_LAYOUT>,
         defaults: page_defaults::<PAGE_LAYOUT>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_graphics"),
@@ -432,6 +444,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_GRAPHICS>,
         defaults: page_defaults::<PAGE_GRAPHICS>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_design"),
@@ -441,6 +454,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_DESIGN>,
         defaults: page_defaults::<PAGE_DESIGN>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("shield"),
@@ -450,6 +464,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_SECURITY>,
         defaults: page_defaults::<PAGE_SECURITY>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_sketch"),
@@ -459,6 +474,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_SKETCH>,
         defaults: page_defaults::<PAGE_SKETCH>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_tools"),
@@ -468,6 +484,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_TOOLS>,
         defaults: page_defaults::<PAGE_TOOLS>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_navigation"),
@@ -477,6 +494,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_NAVIGATION>,
         defaults: page_defaults::<PAGE_NAVIGATION>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_mouse3d"),
@@ -486,6 +504,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_MOUSE3D>,
         defaults: page_defaults::<PAGE_MOUSE3D>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_shortcuts"),
@@ -495,6 +514,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: false,
         draw: page_draw::<PAGE_SHORTCUTS>,
         defaults: page_defaults::<PAGE_SHORTCUTS>,
+        hidden: ui_kit::never_hidden,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_assistant"),
@@ -504,6 +524,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_ASSISTANT>,
         defaults: page_defaults::<PAGE_ASSISTANT>,
+        hidden: hide_assistant_page,
     }),
     prefs_window::Page::Host(prefs_window::HostPage {
         icon: ui_kit::Icon::Kit("prefs_plugins"),
@@ -513,6 +534,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_PLUGINS>,
         defaults: page_defaults::<PAGE_PLUGINS>,
+        hidden: hide_plugins_page,
     }),
 ];
 
@@ -5703,6 +5725,34 @@ mod tests {
             h.frames(2);
         }
         panic!("{handle} never came into view");
+    }
+
+    #[test]
+    fn a_host_can_hide_the_assistant_and_plugins_pages_without_moving_any_other_page() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.call("ui.resize", json!({"width":1300,"height":900}));
+        open_at(&mut h.app, PAGE_GENERAL);
+        crate::brand::reset();
+        h.frames(6);
+        // each sidebar entry publishes its page handle only while it is drawn
+        let offered = |name: &str| crate::scenario::rect_of(&format!("prefs:page:{name}")).is_some();
+        assert!(offered("Assistant") && offered("Plugins"), "SolidCraft offers every page by default");
+        crate::brand::set_hidden(["settings.assistant", "settings.plugins"]);
+        crate::scenario::clear_handles();
+        h.frames(6);
+        assert!(!offered("Assistant") && !offered("Plugins"), "the host's pages are not in the sidebar");
+        assert!(offered("Shortcuts") && offered("General"), "the other pages stay");
+        assert_eq!(
+            (PAGE_ASSISTANT, PAGE_PLUGINS, WINDOW_PAGES.len()),
+            (11, 12, 13),
+            "indexes do not move: settings files and scenarios keep their meaning"
+        );
+        crate::brand::set_hidden(["settings.nothing"]);
+        crate::scenario::clear_handles();
+        h.frames(6);
+        assert!(offered("Assistant"), "an unknown name hides nothing");
+        crate::brand::reset();
     }
 
     #[test]

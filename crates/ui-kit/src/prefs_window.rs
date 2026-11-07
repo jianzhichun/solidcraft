@@ -33,6 +33,9 @@ pub struct HostPage<S> {
     pub scroll: bool,
     pub draw: fn(&mut Ui, &mut S),
     pub defaults: fn(&mut S),
+    /// A host that does not offer this page ([`crate::never_hidden`] otherwise): the page list
+    /// skips it and search does not look in it; its index stays, so the other pages keep theirs.
+    pub hidden: fn() -> bool,
 }
 
 /// The window's words, already in the user's language.
@@ -281,7 +284,15 @@ pub fn show<S: Host>(ctx: &egui::Context, host: &mut S, pages: &[Page<S>], optio
         .iter()
         .map(|page| {
             let page = page.host();
-            crate::WindowPage { icon: page.icon, label: page.label, group: page.group, handle: page.handle, scroll: page.scroll, draw: &body }
+            crate::WindowPage {
+                icon: page.icon,
+                label: page.label,
+                group: page.group,
+                handle: page.handle,
+                scroll: page.scroll,
+                draw: &body,
+                hidden: page.hidden,
+            }
         })
         .collect();
     let header = |ui: &mut Ui, host: &mut S| search_header(ui, host, options);
@@ -467,6 +478,10 @@ fn page_body<S: Host>(ui: &mut Ui, host: &mut S, pages: &[Page<S>], options: &Op
         // land on top of the setting that did match.
         let mut keep = vec![false; pages.len()];
         for (index, page) in pages.iter().enumerate() {
+            // A page the host does not offer is not searched: it stays out of `keep`.
+            if (page.host().hidden)() {
+                continue;
+            }
             settings_search::begin_page(ui, index, &page_path(pages, index));
             let before = settings_search::hits(ui);
             let mut probe = settings_search::detached_child(ui, ("prefs-search-probe", index), true);

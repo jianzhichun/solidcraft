@@ -1336,6 +1336,13 @@ pub struct WindowPage<'a, S> {
     pub handle: &'a str,
     pub scroll: bool,
     pub draw: &'a dyn Fn(&mut Ui, &mut S),
+    /// A host that does not offer this page: the sidebar skips it; indexes and resets keep counting it.
+    pub hidden: fn() -> bool,
+}
+
+/// The default of [`WindowPage::hidden`]: every page is offered.
+pub fn never_hidden() -> bool {
+    false
 }
 
 /// What a page list draws besides its pages: a strip above the page body (Preferences search),
@@ -1401,6 +1408,9 @@ fn page_list_sized<S>(
         });
         egui::ScrollArea::vertical().id_salt("window_pages").max_height(list.height()).show(ui, |ui| {
             for (index, page) in pages.iter().enumerate() {
+                if (page.hidden)() {
+                    continue;
+                }
                 if let Some(group) = page.group {
                     ui.add_space(t.space_8);
                     let (rect, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.space_24), egui::Sense::hover());

@@ -80,6 +80,7 @@ const PAGES: &[Page<Fake>] = &[
             });
         },
         defaults: |fake| fake.values.grid = false,
+        hidden: crate::never_hidden,
     }),
     Page::Host(HostPage {
         icon: Icon::Kit("orbit"),
@@ -94,6 +95,7 @@ const PAGES: &[Page<Fake>] = &[
             });
         },
         defaults: |fake| fake.values.shadow = false,
+        hidden: crate::never_hidden,
     }),
 ];
 

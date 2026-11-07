@@ -143,8 +143,9 @@ pub struct AppBar<'a> {
     pub quick: usize,
     pub help: BarButton<'a>,
     pub settings: BarButton<'a>,
-    /// Report a bug; `None` where the app's host takes defect reports itself: the button is
-    /// neither drawn nor live, and its place stays (an icon's room).
+    /// Report a bug; `None` where the app's host takes defect reports itself: there is no button,
+    /// and Help, Settings and the controls before them close up to where it ended
+    /// ([`no_report_rect`]).
     pub report: Option<Report<'a>>,
     /// The link pills, left to right, just before Report a bug.
     pub pills: Vec<Pill<'a>>,
@@ -267,6 +268,14 @@ pub fn report_rect(bar: Rect, captions: f32, tabs_start: f32, label_width: f32, 
     let labeled = right - CLUSTER_BUTTONS - tabs_start >= 216.0 + full;
     let width = if labeled { full } else { 28.0 };
     (Rect::from_min_size(pos2(right - width, bar.center().y - 13.0), vec2(width, 26.0)), labeled)
+}
+
+/// Where Report a bug would end on a bar without the button (its host takes reports itself): a
+/// rect of no width there, so the cluster's neighbours close up to it and the version keeps its
+/// place at the right.
+pub fn no_report_rect(bar: Rect, captions: f32, tabs_start: f32, version_width: Option<f32>) -> Rect {
+    let (slot, _) = report_rect(bar, captions, tabs_start, 0.0, version_width, true);
+    Rect::from_min_max(pos2(slot.right(), slot.top()), slot.max)
 }
 
 /// The closed search field in the bar, ending `right`: whole when the document tabs keep the room
@@ -490,12 +499,15 @@ pub fn show(ui: &mut egui::Ui, data: &AppBar, bar: Rect, content: Rect) -> BarOu
     let report_font = FontId::proportional(t.font_button);
     let label_width =
         data.report.map_or(0.0, |report| ui.painter().layout_no_wrap(report.label.to_string(), report_font.clone(), t.app_bar_text).size().x);
-    // No button: its place is laid out as the icon's.
+    // No button: the offer pill is labelled by room, as beside an icon-only button.
     let report_icon_only = data.report.is_none_or(|report| report.icon_only);
     // The version links to its release notes; measured here so Report a bug leaves it room.
     let version = data.version.map(|v| (v, ui.painter().layout_no_wrap(v.text.to_string(), FontId::proportional(t.font_small), t.app_bar_text)));
     let version_width = version.as_ref().map(|(_, galley)| galley.size().x);
-    let (report, report_label) = report_rect(r, captions, tabs_start, label_width, version_width, report_icon_only);
+    let (report, report_label) = match data.report {
+        Some(_) => report_rect(r, captions, tabs_start, label_width, version_width, report_icon_only),
+        None => (no_report_rect(r, captions, tabs_start, version_width), false),
+    };
     // The right-hand controls keep their places; the link pills sit left of them, in the room the
     // document tabs leave (see `pills_w` below).
     let anchor = report.left();

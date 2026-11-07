@@ -3365,6 +3365,32 @@ mod header_report_tests {
     }
 
     #[test]
+    fn a_host_that_takes_reports_leaves_no_gap_where_the_report_button_stood() {
+        let bar = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 34.0));
+        let (shown, _) = report_rect(bar, 0.0, 354.0, 80.0, 40.0, HeaderLayout::DESKTOP);
+        let hidden = app_bar::no_report_rect(bar, 0.0, 354.0, Some(40.0));
+        assert_eq!(hidden.width(), 0.0, "the button takes no room");
+        assert_eq!(hidden.right(), shown.right(), "the version keeps its place at the right");
+        assert_eq!(help_x(hidden), hidden.left() - 18.0);
+        assert!(help_x(hidden) > help_x(shown), "Help moves right to where Report a bug was: {hidden:?} {shown:?}");
+        // The bar itself: the button is published while SolidCraft's own report flow is offered, and not under a host that hides it.
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        crate::brand::reset();
+        h.frames(3);
+        assert!(crate::scenario::rect_of("titlebar:report").is_some(), "SolidCraft shows Report a bug by default");
+        let help_shown = crate::scenario::rect_of("titlebar:help").expect("Help is drawn").center().x;
+        crate::brand::set_hidden(["report"]);
+        crate::scenario::clear_handles();
+        h.frames(3);
+        let gone = crate::scenario::rect_of("titlebar:report").is_none();
+        let help_hidden = crate::scenario::rect_of("titlebar:help").map(|r| r.center().x);
+        crate::brand::reset();
+        assert!(gone, "no Report a bug button under a host that takes reports itself");
+        assert!(help_hidden.is_some_and(|x| x > help_shown), "Help closes up: {help_hidden:?} {help_shown}");
+    }
+
+    #[test]
     fn header_report_actual_click_opens_capture_without_changing_healthy_design() {
         for width in [450.0, 700.0, 900.0, 1400.0] {
             let mut h = crate::scenario::Harness::new();
