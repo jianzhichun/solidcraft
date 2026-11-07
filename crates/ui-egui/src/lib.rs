@@ -16,9 +16,9 @@ pub mod ai_connect;
 pub use solidcraft_ui_kit::app_bar;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
+pub mod brand;
 #[cfg(test)]
 mod brand_tests;
-pub mod brand;
 pub mod browser;
 pub mod browser_canvas;
 pub mod browser_prompts;
