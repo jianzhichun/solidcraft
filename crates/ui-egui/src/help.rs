@@ -198,7 +198,8 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
     if !app.help.about {
         return;
     }
-    let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_about"), "help", solidcraft_ui_text::tr_label("About SolidCraft"))
+    let title = crate::brand::about_title();
+    let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_about"), "help", &title)
         .cards(2.0)
         .actions("", "Close", None)
         .show(ctx, true, |ui| {

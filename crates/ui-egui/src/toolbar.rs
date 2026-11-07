@@ -229,10 +229,16 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             let quick = app.toolbar_custom.quick_access.iter().filter(|id| solidcraft_engine::find_command(id).is_some()).count();
             let action = |id, icon, tip, enabled, wide_only| app_bar::BarButton { id, icon, tip, enabled, narrow: true, wide_only };
             let palette_shortcut = crate::keymap::display_for(app, "ui.palette");
+            let brand_name = crate::brand::name();
             // Narrow windows retain Save; Undo and Redo remain available from their shortcuts and menus.
             let bar = app_bar::AppBar {
-                mark: &|painter, at| solidcraft_look::glyphs::brand_mark(painter, at),
-                name: "SolidCraft",
+                // A host's logo (20 px tall, as SolidCraft's own mark) and name; the bar moves Home right for a longer name.
+                mark: &|painter, at| {
+                    if !crate::brand::paint_logo(painter.ctx(), painter, at, 20.0) {
+                        solidcraft_look::glyphs::brand_mark(painter, at);
+                    }
+                },
+                name: &brand_name,
                 home: app_bar::BarButton { id: "home", icon: "home", tip: app.tr("ui.start_page"), enabled: idle, narrow: false, wide_only: false },
                 file: app.tr("ui.file"),
                 file_open,

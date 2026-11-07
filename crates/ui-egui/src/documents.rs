@@ -1065,12 +1065,14 @@ impl WindowTitle {
         }
         self.initialized = true;
         self.design = name.map(|name| (name.to_owned(), language.to_owned(), dirty));
+        // The product's name: SolidCraft, or the one a host gave (`brand`), set once before the first frame.
+        let product = crate::brand::name();
         Some(match name {
             Some(name) => {
                 let name = solidcraft_ui_text::Locale::for_language(language).given_name(name);
-                format!("{name}{} — SolidCraft", if dirty { " *" } else { "" })
+                format!("{name}{} — {product}", if dirty { " *" } else { "" })
             }
-            None => "SolidCraft".into(),
+            None => product,
         })
     }
 }
