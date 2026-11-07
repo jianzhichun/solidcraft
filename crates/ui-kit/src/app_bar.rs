@@ -143,7 +143,9 @@ pub struct AppBar<'a> {
     pub quick: usize,
     pub help: BarButton<'a>,
     pub settings: BarButton<'a>,
-    pub report: Report<'a>,
+    /// Report a bug; `None` where the app's host takes defect reports itself: the button is
+    /// neither drawn nor live, and its place stays (an icon's room).
+    pub report: Option<Report<'a>>,
     /// The link pills, left to right, just before Report a bug.
     pub pills: Vec<Pill<'a>>,
     /// The bar holds the command search field, just before Settings.
@@ -486,11 +488,14 @@ pub fn show(ui: &mut egui::Ui, data: &AppBar, bar: Rect, content: Rect) -> BarOu
     separator(ui, r, separator_x, "documents", h);
     let tabs_start = separator_x + 10.0;
     let report_font = FontId::proportional(t.font_button);
-    let label_width = ui.painter().layout_no_wrap(data.report.label.to_string(), report_font.clone(), t.app_bar_text).size().x;
+    let label_width =
+        data.report.map_or(0.0, |report| ui.painter().layout_no_wrap(report.label.to_string(), report_font.clone(), t.app_bar_text).size().x);
+    // No button: its place is laid out as the icon's.
+    let report_icon_only = data.report.is_none_or(|report| report.icon_only);
     // The version links to its release notes; measured here so Report a bug leaves it room.
     let version = data.version.map(|v| (v, ui.painter().layout_no_wrap(v.text.to_string(), FontId::proportional(t.font_small), t.app_bar_text)));
     let version_width = version.as_ref().map(|(_, galley)| galley.size().x);
-    let (report, report_label) = report_rect(r, captions, tabs_start, label_width, version_width, data.report.icon_only);
+    let (report, report_label) = report_rect(r, captions, tabs_start, label_width, version_width, report_icon_only);
     // The right-hand controls keep their places; the link pills sit left of them, in the room the
     // document tabs leave (see `pills_w` below).
     let anchor = report.left();
@@ -520,34 +525,36 @@ pub fn show(ui: &mut egui::Ui, data: &AppBar, bar: Rect, content: Rect) -> BarOu
     if pills_shown {
         controls_left -= pills_w + offered;
     }
-    let offer_labeled = report_label || (data.report.icon_only && r.width() >= COMPACT);
-    // Report a bug.
-    let response = ui.interact(report, ui.scope_id().with("sc_report_button"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), data.report.label));
-    solidcraft_ui_registry::publish_target(h.report, report);
-    let hot = response.hovered() || response.has_focus();
-    // A neutral pill shaped like the link pills: the bug mark, and the label where there is room.
-    let capsule_rect = Rect::from_center_size(report.center(), vec2(report.width().min(if report_label { f32::MAX } else { 28.0 }), PILL_HEIGHT));
-    // Neutral: a raised control in the theme's own colours, the same shape as the link pills.
-    let (neutral, ink) = (t.app_bar.lerp_to_gamma(t.app_bar_text, 0.12), t.app_bar_text);
-    capsule(ui, capsule_rect, neutral, hot);
-    let tip = if report_label {
-        let icon = Rect::from_center_size(pos2(capsule_rect.left() + 14.0, capsule_rect.center().y), vec2(16.0, 16.0));
-        crate::icons::paint_ink(ui.painter(), icon, "bug_report", ink);
-        ui.painter().text(
-            pos2(capsule_rect.left() + REPORT_TEXT_X, capsule_rect.center().y),
-            Align2::LEFT_CENTER,
-            data.report.label,
-            report_font,
-            ink,
-        );
-        data.report.tip
-    } else {
-        crate::icons::paint_ink(ui.painter(), Rect::from_center_size(capsule_rect.center(), vec2(16.0, 16.0)), "bug_report", ink);
-        if data.report.icon_only { data.report.label } else { data.report.tip }
-    };
-    if response.backing_on_hover_text(tip).clicked() {
-        actions.push(BarAction::Report);
+    let offer_labeled = report_label || (report_icon_only && r.width() >= COMPACT);
+    // Report a bug, unless the host takes reports itself.
+    if let Some(report_data) = data.report {
+        let response = ui.interact(report, ui.scope_id().with("sc_report_button"), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), report_data.label));
+        solidcraft_ui_registry::publish_target(h.report, report);
+        let hot = response.hovered() || response.has_focus();
+        // A neutral pill shaped like the link pills: the bug mark, and the label where there is room.
+        let capsule_rect = Rect::from_center_size(report.center(), vec2(report.width().min(if report_label { f32::MAX } else { 28.0 }), PILL_HEIGHT));
+        // Neutral: a raised control in the theme's own colours, the same shape as the link pills.
+        let (neutral, ink) = (t.app_bar.lerp_to_gamma(t.app_bar_text, 0.12), t.app_bar_text);
+        capsule(ui, capsule_rect, neutral, hot);
+        let tip = if report_label {
+            let icon = Rect::from_center_size(pos2(capsule_rect.left() + 14.0, capsule_rect.center().y), vec2(16.0, 16.0));
+            crate::icons::paint_ink(ui.painter(), icon, "bug_report", ink);
+            ui.painter().text(
+                pos2(capsule_rect.left() + REPORT_TEXT_X, capsule_rect.center().y),
+                Align2::LEFT_CENTER,
+                report_data.label,
+                report_font,
+                ink,
+            );
+            report_data.tip
+        } else {
+            crate::icons::paint_ink(ui.painter(), Rect::from_center_size(capsule_rect.center(), vec2(16.0, 16.0)), "bug_report", ink);
+            if report_data.icon_only { report_data.label } else { report_data.tip }
+        };
+        if response.backing_on_hover_text(tip).clicked() {
+            actions.push(BarAction::Report);
+        }
     }
     // The link pills, left of the assistant.
     let mut right = pills_right;

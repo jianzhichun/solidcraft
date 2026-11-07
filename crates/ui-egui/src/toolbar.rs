@@ -253,11 +253,12 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 quick,
                 help: app_bar::BarButton { id: "help", icon: "help", tip: app.tr("ui.help"), enabled: true, narrow: false, wide_only: false },
                 settings: app_bar::BarButton { id: "settings", icon: "settings", tip: &prefs_tip, enabled: true, narrow: false, wide_only: false },
-                report: app_bar::Report {
+                // The host may take defect reports itself: the bar then has no Report a bug button.
+                report: crate::brand::own_report_flow().then(|| app_bar::Report {
                     label: solidcraft_ui_text::tr("ui.report_a_bug"),
                     tip: solidcraft_ui_text::tr_label("Report a bug — review a screenshot and open a GitHub draft"),
                     icon_only: app.header.report == ReportButton::Icon,
-                },
+                }),
                 pills: crate::links::pills(app, r.width() >= app_bar::PILL_LABEL_MIN),
                 search: search_in_header(app) && design_shown(app),
                 search_shortcut: palette_shortcut.as_deref(),
