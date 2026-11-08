@@ -72,6 +72,8 @@ impl Api {
             // An embedding host takes the files commands wrote to its computer's paths, and hands in the ones they read.
             ("takeHostWrites", Closure::<dyn Fn() -> js_sys::Array>::new(host_writes).into_js_value()),
             ("putFile", Closure::<dyn Fn(String, js_sys::Uint8Array) -> Result<(), JsValue>>::new(put_file).into_js_value()),
+            // A trial's mark on everything exported from now on (`trial_mark`): the embedding host's license says, null clears it.
+            ("setExportMark", Closure::<dyn Fn(JsValue)>::new(|mark: JsValue| crate::trial_mark::set(mark.as_string())).into_js_value()),
         ] {
             js_sys::Reflect::set(&object, &name.into(), &function)?;
         }

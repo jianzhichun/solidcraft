@@ -322,6 +322,12 @@ pub fn start(files: &Rc<Files>) {
 /// Store what commands wrote: OPFS paths into OPFS, download paths as downloads, host paths for an embedding host.
 pub fn flush(files: &Rc<Files>) {
     for (path, bytes) in vfs::take_writes() {
+        // What leaves the page carries a trial's mark (`trial_mark`); what this build keeps in the browser's storage does not.
+        let leaves = !matches!(disk::route(&path), disk::WriteTo::Opfs);
+        let bytes = match crate::trial_mark::current().filter(|_| leaves) {
+            Some(mark) => crate::trial_mark::stamp(&path, bytes, &mark),
+            None => bytes,
+        };
         match disk::route(&path) {
             disk::WriteTo::Opfs => {
                 let name = path.strip_prefix(OPFS).unwrap_or(&path).to_string();
