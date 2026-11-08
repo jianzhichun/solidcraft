@@ -32,6 +32,8 @@ log = { workspace = true }
 serde_json = { workspace = true }
 url = "2"
 percent-encoding = "2"
+# A trial's mark goes into a 3MF package's model (`trial_mark`).
+zip = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit"] }
@@ -47,3 +49,7 @@ web-sys = { version = "0.3", features = [
     "BeforeUnloadEvent", "Event", "EventTarget", "KeyboardEvent", "Response", "FormData", "RequestInit", "MediaQueryList", "Gamepad", "Performance",
     "PointerEvent", "Node", "VisibilityState",
 ] }
+
+[dev-dependencies]
+# The trial mark's PNG comment is read back by a real decoder.
+png = { workspace = true }
