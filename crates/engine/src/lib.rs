@@ -29,6 +29,7 @@ pub mod panels;
 pub mod params;
 pub mod plugin;
 pub mod product_scene;
+pub mod read_only;
 pub mod recovery;
 pub mod render_jobs;
 pub mod render_lights;
@@ -1768,6 +1769,11 @@ impl Session {
         }
         // The command, the evaluation it causes and the refresh after it: one profiler span.
         let _span = solidcraft_profile::span("command", spec.id);
+        // Read-only (an embedding host's expired license): what writes the design or replays its
+        // history is refused before it runs.
+        if let Some(why) = read_only::refusal(spec.id) {
+            return Err(EngineError::Disabled(spec.id.to_string(), why));
+        }
         let host_viewport = self.render_viewport.clone();
         let host_jobs = self.render_jobs.host.clone();
         let additional_jobs = self.render_jobs.additional.clone();
@@ -1879,6 +1885,14 @@ impl Session {
         // Hiding or showing (`browser.visibility`) leaves the document alone, so it needs its own
         // test: it is saved with the design and has an undo step of its own.
         let hidden = self.visibility != before.visibility;
+        // Read-only (an embedding host's expired license): what changed the design is refused, and the error path below puts it back.
+        let r = match r {
+            Ok(_) if changed || hidden => match read_only::change_refusal(spec.id) {
+                Some(why) => Err(EngineError::Disabled(spec.id.to_string(), why)),
+                None => r,
+            },
+            r => r,
+        };
         let result = match r {
             Ok((v, live_edit)) => {
                 let v = if changed { self.with_created(spec.id, params, &before, v) } else { v };
