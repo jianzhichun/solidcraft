@@ -4752,3 +4752,24 @@ fn a_cut_leaves_hidden_bodies_alone() {
     let shown = setup(false);
     assert!(vol(&shown, "Below") < full - 1.0 && vol(&shown, "Above") < full - 1.0, "with nothing hidden, both are cut");
 }
+
+#[test]
+fn read_only_keeps_the_design_and_says_why() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));
+    let before = volume(&mut s);
+    crate::read_only::set(Some("授权已到期".into()));
+    let changed = s.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "operation": "new"}));
+    let undone = s.execute("edit.undo", &json!({}));
+    let saved = s.execute("file.save", &json!({}));
+    let looked = s.execute("inspect.measure", &json!({}));
+    let after = volume(&mut s);
+    crate::read_only::set(None);
+    for refused in [changed, undone, saved] {
+        assert!(refused.unwrap_err().to_string().contains("授权已到期"));
+    }
+    assert!(looked.is_ok());
+    assert!(rel(before, after) < 1e-9, "{before} {after}");
+    run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "operation": "new"}));
+    assert!(volume(&mut s) > before);
+}

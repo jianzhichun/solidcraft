@@ -74,6 +74,8 @@ impl Api {
             ("putFile", Closure::<dyn Fn(String, js_sys::Uint8Array) -> Result<(), JsValue>>::new(put_file).into_js_value()),
             // A trial's mark on everything exported from now on (`trial_mark`): the embedding host's license says, null clears it.
             ("setExportMark", Closure::<dyn Fn(JsValue)>::new(|mark: JsValue| crate::trial_mark::set(mark.as_string())).into_js_value()),
+            // Read-only (an expired license): the design opens and can be looked at; every change is refused with this reason. null clears it.
+            ("setReadOnly", Closure::<dyn Fn(JsValue)>::new(|reason: JsValue| solidcraft_engine::read_only::set(reason.as_string())).into_js_value()),
         ] {
             js_sys::Reflect::set(&object, &name.into(), &function)?;
         }
