@@ -6263,6 +6263,7 @@ dependencies = [
  "js-sys",
  "log",
  "percent-encoding",
+ "png",
  "serde_json",
  "solidcraft-control",
  "solidcraft-engine",
@@ -6273,6 +6274,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "zip",
 ]
 
 [[package]]
