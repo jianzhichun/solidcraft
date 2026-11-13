@@ -410,6 +410,11 @@ mod web {
     }
 
     async fn write_handle(handle: &FileSystemFileHandle, bytes: &[u8]) -> Result<(), String> {
+        // A handle without `createWritable` (WebKit's embedded views hand out file handles that cannot be written): the call below is a
+        // binding that throws, and an uncaught throw there is a page error that nobody can act on. Say it as a refusal instead.
+        if !Reflect::get(handle, &"createWritable".into()).is_ok_and(|f| f.is_function()) {
+            return Err("this browser cannot write to a file it picked (no createWritable)".to_string());
+        }
         ensure_readwrite(handle).await?;
         let w: web_sys::FileSystemWritableFileStream =
             JsFuture::from(handle.create_writable()).await.map_err(err)?.dyn_into().map_err(|_| "no writable stream".to_string())?;
