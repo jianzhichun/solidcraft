@@ -196,6 +196,15 @@ async fn write_file(name: &str, bytes: &[u8]) -> Result<(), String> {
     }
     let dir = root().await?;
     let h = file_handle(&dir, name, true).await?;
+    // WebKit's embedded views have the private file storage but their handles cannot be written (no `createWritable`): the call below is a binding
+    // that throws, an uncaught page error every time a design is stored. Local storage takes over, as it does where there is no storage at all.
+    if !Reflect::get(&h, &"createWritable".into()).is_ok_and(|f| f.is_function()) {
+        log::warn!("the private file storage cannot be written here: designs go to local storage");
+        LOCAL.with(|l| l.set(true));
+        return local()?
+            .set_item(&format!("{LOCAL_PREFIX}{name}"), &encode(bytes))
+            .map_err(|e| format!("local storage is full or blocked: {}", err(e)));
+    }
     let w: FileSystemWritableFileStream =
         JsFuture::from(h.create_writable()).await.map_err(err)?.dyn_into().map_err(|_| "no writable stream".to_string())?;
     JsFuture::from(w.write_with_u8_array(bytes).map_err(err)?).await.map_err(err)?;
