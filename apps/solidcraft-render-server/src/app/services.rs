@@ -60,7 +60,8 @@ impl Asks {
     pub fn answer(&self, ask: u32, path: Option<String>) {
         let waker = {
             let mut table = self.table.borrow_mut();
-            let Some(slot) = table.waiting.get_mut(&ask) else { return };
+            // Already answered but not yet taken by the UI's poll: the first answer stands.
+            let Some(slot) = table.waiting.get_mut(&ask).filter(|s| s.answer.is_none()) else { return };
             slot.answer = Some(path);
             slot.waker.take()
         };
@@ -121,12 +122,6 @@ impl Future for Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::task::Wake;
-
-    struct Nothing;
-    impl Wake for Nothing {
-        fn wake(self: std::sync::Arc<Self>) {}
-    }
 
     /// An ask goes to the host at once; its future waits until the answer, which is reported
     /// as delivered once (for `ask_done`); a second answer changes nothing.
@@ -138,8 +133,7 @@ mod tests {
         let services = asks.services(Rc::new(move |m: ServerMsg| log.borrow_mut().push(m)));
         let mut future = (services.pick_save.as_ref().unwrap())("part.step", &["step", ".stp"]);
         assert_eq!(*sent.borrow(), vec![ServerMsg::AskSave { ask: 1, name: "part.step".into(), exts: vec!["step".into(), "stp".into()] }]);
-        let waker = Waker::from(std::sync::Arc::new(Nothing));
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(Waker::noop());
         assert!(future.as_mut().poll(&mut cx).is_pending());
         asks.answer(1, Some("/staging/part.step".into()));
         asks.answer(1, None);

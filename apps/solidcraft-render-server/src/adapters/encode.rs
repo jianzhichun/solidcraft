@@ -78,7 +78,7 @@ fn crop(frame: &[u8], frame_w: u32, r: Rect, channels: usize) -> Vec<u8> {
         if channels == 4 {
             out.extend_from_slice(row);
         } else {
-            out.extend(row.chunks_exact(4).flat_map(|px| [px[0], px[1], px[2]]));
+            out.extend(row.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]));
         }
     }
     out
@@ -87,7 +87,7 @@ fn crop(frame: &[u8], frame_w: u32, r: Rect, channels: usize) -> Vec<u8> {
 /// The page draws rectangles over the last frame: every pixel is opaque (the UI covers the
 /// whole pane; a compositor may leave alpha below 255 where it blended).
 fn force_opaque(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[3] = 255;
     }
 }
