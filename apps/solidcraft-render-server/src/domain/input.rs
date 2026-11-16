@@ -83,13 +83,7 @@ impl Translator {
 
     /// `egui::Modifiers` (`data/input/modifiers.rs:19-37`) for the keys the page holds.
     pub fn modifiers(&self, m: ModKeys) -> egui::Modifiers {
-        egui::Modifiers {
-            alt: m.alt,
-            ctrl: m.ctrl,
-            shift: m.shift,
-            mac_cmd: self.mac && m.meta,
-            command: if self.mac { m.meta } else { m.ctrl },
-        }
+        egui::Modifiers { alt: m.alt, ctrl: m.ctrl, shift: m.shift, mac_cmd: self.mac && m.meta, command: if self.mac { m.meta } else { m.ctrl } }
     }
 
     /// The UI event for `ev`. `points_per_css`: UI points per CSS pixel (1 / the UI's zoom),
@@ -123,10 +117,9 @@ impl Translator {
             }
             InputEvent::Text { text } if text.is_empty() => return None,
             InputEvent::Text { text } => egui::Event::Text(text),
-            InputEvent::Preedit { text, range } => egui::Event::Ime(egui::ImeEvent::Preedit {
-                text,
-                active_range_chars: range.map(|[a, b]| a.min(b) as usize..a.max(b) as usize),
-            }),
+            InputEvent::Preedit { text, range } => {
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, active_range_chars: range.map(|[a, b]| a.min(b) as usize..a.max(b) as usize) })
+            }
             InputEvent::Commit { text } => egui::Event::Ime(egui::ImeEvent::Commit(text)),
             InputEvent::DeleteSurrounding { before, after } => {
                 egui::Event::Ime(egui::ImeEvent::DeleteSurrounding { before_chars: before as usize, after_chars: after as usize })
@@ -200,7 +193,9 @@ mod tests {
 
     #[test]
     fn keys_map_by_browser_names_and_unknown_ones_drop() {
-        let key = |k: &str, p: Value| one(PC, json!({"e": "key", "key": k, "physical": p, "pressed": true, "repeat": false, "mods": mods(false, false)}), 1.0);
+        let key = |k: &str, p: Value| {
+            one(PC, json!({"e": "key", "key": k, "physical": p, "pressed": true, "repeat": false, "mods": mods(false, false)}), 1.0)
+        };
         assert!(matches!(key("ArrowDown", NONE), Some(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, .. })));
         // A layout's own character falls back to the physical key.
         assert!(matches!(key("ф", json!("KeyA")), Some(egui::Event::Key { key: egui::Key::A, physical_key: Some(egui::Key::A), .. })));

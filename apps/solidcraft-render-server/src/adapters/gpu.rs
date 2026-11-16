@@ -70,7 +70,12 @@ pub fn open(policy: Policy) -> Result<Gpu, String> {
     let supported_samples =
         egui_wgpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, egui_wgpu::depth_format_from_bits(depth_bits, STENCIL_BITS));
     let scene_samples = solidcraft_ui_egui::gpu::scene_samples(info.backend, SCENE_MSAA, &supported_samples);
-    log::info!("graphics: {:?} {} ({:?}), depth {depth_bits}, scene MSAA {scene_samples}x of {supported_samples:?}", info.backend, info.name, info.device_type);
+    log::info!(
+        "graphics: {:?} {} ({:?}), depth {depth_bits}, scene MSAA {scene_samples}x of {supported_samples:?}",
+        info.backend,
+        info.name,
+        info.device_type
+    );
     Ok(Gpu {
         backend: backend_name(info.backend),
         adapter: info.name.clone(),
@@ -94,8 +99,13 @@ fn choose(adapters: &[wgpu::Adapter], policy: Policy) -> Result<wgpu::Adapter, S
         })
         .cloned()
         .ok_or_else(|| {
-            let found: Vec<String> = adapters.iter().map(|a| format!("{} ({:?}, {:?})", a.get_info().name, a.get_info().backend, a.get_info().device_type)).collect();
-            format!("no graphics adapter qualifies under `{}` (found: {})", policy.name(), if found.is_empty() { "none".into() } else { found.join(", ") })
+            let found: Vec<String> =
+                adapters.iter().map(|a| format!("{} ({:?}, {:?})", a.get_info().name, a.get_info().backend, a.get_info().device_type)).collect();
+            format!(
+                "no graphics adapter qualifies under `{}` (found: {})",
+                policy.name(),
+                if found.is_empty() { "none".into() } else { found.join(", ") }
+            )
         })
 }
 

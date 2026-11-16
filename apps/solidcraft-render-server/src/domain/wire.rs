@@ -17,21 +17,63 @@ pub const MAX_DEVICE_SIDE: u32 = 4096;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "k", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
-    Hello { v: u32, token: String, pid: u32, version: String, backend: Option<&'static str>, adapter: String, software: bool },
-    Ready { control_port: u16, w: u32, h: u32, dpr: f32, samples: u32 },
-    Frame { seq: u64, input_seq: u64, w: u32, h: u32, dpr: f32, full: bool, rects: Vec<FrameRect>, timing: FrameTiming },
-    Cursor { icon: String },
-    Ime { ime: Option<ImeState> },
-    Copied { text: String },
-    AskSave { ask: u32, name: String, exts: Vec<String> },
-    AskOpen { ask: u32, exts: Vec<String> },
-    AskDone { ask: u32, ok: bool },
+    Hello {
+        v: u32,
+        token: String,
+        pid: u32,
+        version: String,
+        backend: Option<&'static str>,
+        adapter: String,
+        software: bool,
+    },
+    Ready {
+        control_port: u16,
+        w: u32,
+        h: u32,
+        dpr: f32,
+        samples: u32,
+    },
+    Frame {
+        seq: u64,
+        input_seq: u64,
+        w: u32,
+        h: u32,
+        dpr: f32,
+        full: bool,
+        rects: Vec<FrameRect>,
+        timing: FrameTiming,
+    },
+    Cursor {
+        icon: String,
+    },
+    Ime {
+        ime: Option<ImeState>,
+    },
+    Copied {
+        text: String,
+    },
+    AskSave {
+        ask: u32,
+        name: String,
+        exts: Vec<String>,
+    },
+    AskOpen {
+        ask: u32,
+        exts: Vec<String>,
+    },
+    AskDone {
+        ask: u32,
+        ok: bool,
+    },
     Bye {
         why: ByeWhy,
         #[serde(skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
-    Error { code: ErrorCode, message: String },
+    Error {
+        code: ErrorCode,
+        message: String,
+    },
 }
 
 /// Host → render server. `input.events` stay raw JSON here: each is read on its own
