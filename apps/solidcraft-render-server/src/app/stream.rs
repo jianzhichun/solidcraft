@@ -76,19 +76,26 @@ pub fn run(args: StreamArgs) -> i32 {
             return EXIT_SETUP;
         }
     };
-    let gpu = match gpu::open(args.adapter) {
-        Ok(gpu) => gpu,
-        Err(e) => return finish(&outbox, writer, None, End::bye(EXIT_SETUP, ByeWhy::Error, Some(e))),
-    };
-    outbox.send(&ServerMsg::Hello {
+    let hello = |backend, adapter, software| ServerMsg::Hello {
         v: PROTOCOL_VERSION,
-        token,
+        token: token.clone(),
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        backend: gpu.backend,
-        adapter: gpu.adapter.clone(),
-        software: gpu.software,
-    });
+        backend,
+        adapter,
+        software,
+    };
+    let gpu = match gpu::open(args.adapter) {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            // `hello` is the first message whatever happens (the host refuses any other first
+            // message and drops the connection), so the reason reaches the host in `bye`.
+            log::error!("{e}");
+            outbox.send(&hello(None, String::new(), false));
+            return finish(&outbox, writer, None, End::bye(EXIT_SETUP, ByeWhy::Error, Some(e)));
+        }
+    };
+    outbox.send(&hello(gpu.backend, gpu.adapter.clone(), gpu.software));
     let ctx = egui::Context::default();
     events::wake_on_repaint(&ctx, tx);
     let (control, control_rx) = match ControlChannel::open(ctx.clone(), control_token) {
@@ -177,6 +184,11 @@ impl Stream {
             return end;
         }
         loop {
+            // Checked before waiting too: a `stop` that came in before the first pass must not
+            // wait for some later event to be seen.
+            if self.stopping {
+                return End::bye(EXIT_OK, ByeWhy::Stop, None);
+            }
             if let Some(end) = self.wait(rx) {
                 return end;
             }
