@@ -2,7 +2,8 @@
 // wire and M3's server + transport share of the latency. Node 18+, no dependencies.
 //
 //   node leg-a.mjs --bin PATH [--size 1280x800] [--dpr 2] [--adapter auto] [--open FILE]
-//                  [--case orbit|idle|none] [--button secondary] [--moves 60] [--hz 120] [--idle-ms 60000] [--out DIR]
+//                  [--case orbit|edit|idle|none] [--button secondary] [--moves 60] [--hz 120] [--idle-ms 60000] [--out DIR]
+//                  [--policy REASON] (read-only from the start: `policy {readOnly: REASON}`)
 //
 // Prints one JSON summary on stdout: startup times, frames, bytes, per-stage medians from frame.timing,
 // input→frame latency (p50/p95, by frame.inputSeq), frames/s during the drag, the camera and the
@@ -92,7 +93,7 @@ function onMessage(h, payload) {
       const ok = h.v === 1 && crypto.timingSafeEqual(Buffer.from(h.token), Buffer.from(renderToken))
       notes.push(`hello: ${h.backend} ${h.adapter} software=${h.software} token=${ok}`)
       if (!ok) return send({ k: 'error', code: 'token', message: 'wrong token' })
-      send({ k: 'policy', readOnly: null })
+      send({ k: 'policy', readOnly: opt.policy ?? null })
       send({ k: 'resize', w: W, h: H, dpr: Number(opt.dpr) })
       send({ k: 'visible', visible: true })
       return
@@ -158,6 +159,41 @@ async function runCase() {
     await sleep(500)
     const after = { camera: (await control('ui.camera')).result, revision: (await control('document.revision')).result }
     marks.orbit = { before, after }
+  } else if (opt.case === 'edit') {
+    // Select the first body by its browser row (its handle from the running UI), then Delete:
+    // the revision must move, or stay with --policy (and the body count with it).
+    const state = async () => ({
+      revision: (await control('document.revision')).result,
+      bodies: (await control('document.inspect', { bodies: 'names', timeline: 'summary' })).result,
+    })
+    const before = await state()
+    const rows = (await control('ui.handles', { prefix: 'row:' })).result ?? []
+    // `bodies: "names"` lists plain names (docs/control-protocol.md, document.inspect).
+    const first = before.bodies?.bodies?.[0]
+    const name = typeof first === 'string' ? first : first?.name
+    const row = rows.find((r) => r.name === `row:${name}`)
+    if (!row) throw new Error(`no browser row for body ${name}`)
+    input([{ e: 'focus', focused: true }, { e: 'move', x: row.x - 40, y: row.y }])
+    await sleep(100)
+    input([{ e: 'button', x: row.x - 40, y: row.y, button: 'primary', pressed: true, mods }])
+    input([{ e: 'button', x: row.x - 40, y: row.y, button: 'primary', pressed: false, mods }])
+    await sleep(500)
+    const selected = (await control('document.inspect', { bodies: false, timeline: false })).result?.selection
+    const key = (pressed) => ({ e: 'key', key: 'Delete', physical: 'Delete', pressed, repeat: false, mods })
+    input([key(true)])
+    input([key(false)])
+    await sleep(3000)
+    const after = await state()
+    const status = (await control('ui.inspect')).result?.status
+    const count = (s) => s.bodies?.bodies?.length
+    const features = (s) => s.bodies?.timeline?.length
+    marks.edit = {
+      row,
+      selected,
+      before: { revision: before.revision, bodies: count(before), features: features(before) },
+      after: { revision: after.revision, bodies: count(after), features: features(after) },
+      status,
+    }
   } else if (opt.case === 'idle') {
     await sleep(2000)
     const from = frames.length
@@ -189,6 +225,7 @@ function summary(code) {
     stageMsP50: { pass: stage('pass'), paint: stage('paint'), readback: stage('readback'), diff: stage('diff'), encode: stage('encode') },
     drag: marks.dragFrom ? { frames: drag.length, fps: span ? drag.length / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) } } : undefined,
     orbit: marks.orbit,
+    edit: marks.edit,
     idleFrames: marks.idleFrames,
     notes,
   }
