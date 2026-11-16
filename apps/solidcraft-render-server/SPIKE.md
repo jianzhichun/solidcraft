@@ -1,0 +1,214 @@
+# solidcraft-render-server: spike on the build hosts (M1, M2, M3)
+
+What this is: upstream's editing UI (`SolveApp`, `embed_editor` on) with no window, drawn offscreen
+into a texture, streamed over leg A to the host that started it (PROTOCOL.md). The design and its
+reasons: `dsh-plugin-solidz/docs/stream/design.md` (branch `stream`).
+
+**State when this file was written: nothing here has been compiled or run.** The code was written
+on a machine where cargo is forbidden, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
+0.37.0, wgpu 30.0.1 and the vendored egui-wgpu, with the defining `file:line` next to every
+non-obvious call. The compile phase starts with "Build" below; the most likely compile breaks are
+listed at the end.
+
+## Files
+
+| Path | What |
+|---|---|
+| `src/main.rs`, `src/cli.rs` | composition root, flags |
+| `src/domain/` | no I/O, no GPU, unit-tested: `wire` (messages), `envelope` (framing), `input` (wire event → `egui::Event`, IME included), `geometry` (CSS px → device px, 4096 cap), `damage` (64² tiles → rectangles), `codec` (raw / JPEG stripes / PNG), `pacing` (credits, 60 passes/s, on demand) |
+| `src/adapters/` | `gpu` (headless device + `RenderState`), `painter` (one frame into the offscreen texture, egui-wgpu's own call order), `readback`, `encode` (JPEG/PNG with `image`, parallel with rayon), `link` (leg A: reader/writer threads), `control` (upstream's control server, no token or discovery files), `clipboard` (arboard), `logging` |
+| `src/app/` | `ui_host` (SolveApp assembly, one pass, paint, screenshots), `frames` (readback → diff → encode against credits, idle refinement), `output` (cursor/IME/copy), `services` (pickers → `ask_save`/`ask_open`), `policy` (read-only backstop), `stream` (the leg-A loop), `snapshot` (M1, offline `--script`) |
+| `spike/leg-a.mjs` | Node harness that plays the host on leg A (M2 over the wire, M3 server+transport latency) |
+| `spike/ctl.mjs` | one control-channel request from a shell |
+| `spike/m2-orbit.json` | offline M2 script: right-drag 200 px in the pane centre (default "Fusion" navigation: right drag orbits, `crates/ui-egui/src/prefs.rs:120-129`) |
+
+Edits to existing upstream files (design §1.1, the whole list):
+- E1: `crates/ui-egui/src/control_protocol.rs` (new, `AppProtocol` moved unchanged from
+  `apps/solidcraft/src/control_server.rs`), its `pub mod` in `crates/ui-egui/src/lib.rs` (native only),
+  and the desktop's `control_server.rs` using it.
+- E2: `crates/engine/src/read_only.rs` (new, process-wide reason), `pub mod read_only;` and two hunks
+  in `Session::execute` (`crates/engine/src/lib.rs`), and `crates/engine/tests/read_only.rs` (its own
+  test binary: the switch is process-wide).
+- The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
+  build (not edited by hand).
+
+## Build (every host)
+
+The toolchain comes from `rust-toolchain.toml` (1.99.1). From the fork checkout on branch
+`solidz/render-server`:
+
+```sh
+cargo build -p solidcraft-render-server --release
+# The first build on this branch adds the package to Cargo.lock: commit that change (git add Cargo.lock).
+cargo test  -p solidcraft-render-server                 # domain + encode + services + cli: no GPU needed
+cargo test  -p solidcraft-engine --lib read_only        # E2 rules
+cargo test  -p solidcraft-engine --test read_only       # E2 through Session::execute (own process)
+cargo clippy -p solidcraft-render-server --all-targets
+cargo fmt -p solidcraft-render-server                   # never run on the writing machine: format, then commit
+cargo test  -p solidcraft-ui-egui i18n                  # the catalog guard reads every UI source, control_protocol.rs too
+# E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
+cargo test  -p solidcraft --bin solidcraft control_server
+cargo check -p solidcraft-ui-egui --target wasm32-unknown-unknown   # the cfg gate keeps the web build
+```
+
+Binary: `target/release/solidcraft-render-server` (`.exe` on Windows). Linux needs no X11/Wayland
+libraries for it (arboard without `wayland-data-control`, no rfd, no winit).
+
+Design for M1/M2: the 0.2.0 acceptance fan, `dsh-plugin-solidz/acceptance/corpus/format-48/fan.sc`
+(copy it to the host), and the empty design (no `--open`). A `.solidz` file is opened the same way if
+upstream's open accepts it; if not, copy it to `.sc`.
+
+## Graphics environment
+
+| Host | Environment | Flag |
+|---|---|---|
+| Linux, no display, software Vulkan (lavapipe) | `sudo apt install mesa-vulkan-drivers libvulkan1 vulkan-tools`; `env -u DISPLAY -u WAYLAND_DISPLAY VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json WGPU_BACKEND=vulkan` (check: `vulkaninfo --summary` lists `llvmpipe`) | `--adapter software` |
+| Linux with a GPU | `env -u DISPLAY -u WAYLAND_DISPLAY WGPU_BACKEND=vulkan` | `--adapter hardware` |
+| Apple-silicon Mac | none (Metal; no NSApplication or window is needed) | `--adapter hardware` |
+| Windows | none (D3D12 first, then Vulkan); `WGPU_BACKEND=vulkan` to compare | `--adapter hardware` |
+
+`SOLIDCRAFT_RENDER_LOG=info` prints the adapter, depth and scene MSAA chosen (`graphics: …`).
+`--adapter auto` (the default) takes the best hardware adapter, else a software one.
+
+## M1: offscreen frames of chrome + model
+
+```sh
+BIN=target/release/solidcraft-render-server
+export SOLIDCRAFT_CONTROL_TOKEN=$(openssl rand -hex 32)     # else one is generated and printed as `control-token …`
+$BIN --snapshot m1-dpr2 --frames 30 --open fan.sc --size 1280x800 --dpr 2 --hold-ms 120000 2> m1-dpr2.log &
+until grep -q 'frames done' m1-dpr2.log; do sleep 1; done
+PORT=$(sed -n 's/^control 127.0.0.1:\([0-9]*\)$/\1/p' m1-dpr2.log)
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN ui.handles '{"prefix":"tab:"}'
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN ui.handles '{"prefix":"row:"}'
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN ui.inspect
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN document.inspect
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN ui.worldToScreen '{"points":[[0,0,0]]}'
+node spike/ctl.mjs $PORT $SOLIDCRAFT_CONTROL_TOKEN ui.screenshot '{"path":"'$PWD'/m1-dpr2/shot.png"}'
+wait
+```
+
+Then the same with `--dpr 1` (directory `m1-dpr1`). Windows (PowerShell): `$env:SOLIDCRAFT_CONTROL_TOKEN = …;
+Start-Process .\target\release\solidcraft-render-server.exe -ArgumentList '--snapshot','m1-dpr2',… -RedirectStandardError m1-dpr2.log`.
+
+Output: `m1-dpr2/frame-0001.png … frame-0030.png` (2560×1600) and `m1-dpr2/frames.json`
+(`adapter`, `backend`, `software`, `samplesRequested`, `samples` in effect, `size`, per frame `timing`
+{pass, paint, readback, encode} ms and the design `revision`). Handle and world-to-screen points are
+UI points = CSS px: multiply by the dpr for the PNG pixel.
+
+Pass when all hold (design §5):
+1. exit 0 and no window: on Linux `DISPLAY` and `WAYLAND_DISPLAY` were unset; on the Mac
+   `lsappinfo list | grep -i render-server` finds nothing and no window of the pid shows in Mission
+   Control; on Windows `(Get-Process -Id $pid).MainWindowHandle` is 0 while it holds.
+2. frame 30: `ui.handles` `tab:` gives ≥ 5 ribbon tabs and `row:` a browser row per body, all inside
+   the frame, and the PNG pixel at each handle differs from the background; `ui.inspect`'s viewport
+   rect is smaller than the frame (chrome around it). A Pillow check:
+   `python3 -c "from PIL import Image; im=Image.open('m1-dpr2/frame-0030.png'); print(im.getpixel((int(X*2),int(Y*2))), im.getpixel((5,5)))"`.
+3. model: each body's bbox centre from `document.inspect` → `ui.worldToScreen` → that pixel differs
+   from the viewport background for ≥ 80 % of the bodies.
+4. `frames.json`: a hardware adapter (`software: false`) on the Mac and Windows, `samples` 4 (or the
+   reason it is 1 in the log), `timing` on every frame.
+5. a person looks at frames 1 and 30 (ribbon, browser, timeline, shaded model, Chinese labels) and
+   lists every visible upstream product name (a finding, not a gate). Frame 1 may still lack system
+   fonts (they load in the background); frame 30 must not.
+
+## M2: scripted input, asserted by pixels and revision
+
+Offline, the same wire events through the same translation (`src/domain/input.rs`), no host:
+
+```sh
+$BIN --snapshot m2-orbit --frames 60 --gap-ms 33 --open fan.sc --size 1280x800 --dpr 1 \
+     --script spike/m2-orbit.json --hold-ms 30000 2> m2.log &
+```
+
+Pass: `frames.json` revision the same on every frame; frame 4 and frame 45 differ in ≥ 50 % of the
+viewport's pixels; `ui.camera` during the hold differs from a run without `--script` by > 10° of yaw.
+
+Over leg A (the harness plays the host: hello/token check, policy, resize, visible, acks every frame,
+answers asks with `null`, then `stop`):
+
+```sh
+node spike/leg-a.mjs --bin $BIN --open fan.sc --case orbit --size 1280x800 --dpr 1 --out m2-frames
+```
+
+Pass: exit 0 after `bye stop`; `orbit.after.camera` yaw − `orbit.before.camera` yaw > 10° (radians in
+the reply); `orbit.*.revision` equal; `drag.frames` > 0.
+
+The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
+cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need
+coordinates from `ui.handles` of the running UI and, for the last four, the plugin's Node side
+(WP-N). Write them as `--script` steps (events at frames) or extend `leg-a.mjs`'s `runCase`. The
+IME sequence for a focused rename box, as the pane sends it:
+
+```json
+[{"frame": 10, "events": [{"e": "preedit", "text": "ce", "range": null}]},
+ {"frame": 12, "events": [{"e": "preedit", "text": "测", "range": [0, 1]}]},
+ {"frame": 14, "events": [{"e": "commit", "text": "测试"}]},
+ {"frame": 16, "events": [{"e": "key", "key": "Enter", "physical": "Enter", "pressed": true, "repeat": false,
+                           "mods": {"alt": false, "ctrl": false, "shift": false, "meta": false}}]}]
+```
+
+Pass for IME: the body is named 测试 (`document.inspect`), the field's pixels change at frames 11
+and 13, and over leg A an `ime` message with a caret box arrived.
+
+## M3: cost and latency
+
+Server stages per frame: `frames.json` `timing` (snapshot) and `frame.timing` (leg A: pass, paint,
+readback, diff, encode). Server + transport latency with no webview, at R2 and R1:
+
+```sh
+node spike/leg-a.mjs --bin $BIN --open fan.sc --case orbit --size 1280x800 --dpr 1 --moves 120 --hz 120   # R2
+node spike/leg-a.mjs --bin $BIN --open fan.sc --case orbit --size 1280x800 --dpr 2 --moves 120 --hz 120   # R1
+node spike/leg-a.mjs --bin $BIN --open fan.sc --case idle  --idle-ms 60000                                 # idle
+```
+
+Read from the summary: `drag.latencyMs` p50/p95 (input sent → first frame carrying that
+`inputSeq` received), `drag.fps`, `stageMsP50`, `bytes`, `startupMs.firstFrame` (cold start),
+`idleFrames`. CPU and memory while it runs: `ps -o %cpu=,rss= -p PID` (Mac/Linux), Task Manager or
+`Get-Process -Id PID | Select CPU,WS` (Windows). End-to-end in the real pane (decode + draw + vsync)
+is the pane's probe mode (WP-P), not this harness.
+
+Go / no-go (design §5): orbit input → pixel p50 ≤ 60 ms, p95 ≤ 100 ms, ≥ 30 frames/s at R2 on both,
+and at R1 on the Mac (no-go: p50 > 90 ms or < 20 frames/s at R2 after turbojpeg + dirty rectangles);
+typing p50 ≤ 50 ms, p95 ≤ 80 ms; click → response p50 ≤ 60 ms; idle 0 frames and ≤ 1 % CPU over 60 s;
+cold start ≤ 3 s p50 (Mac, hardware); RSS per process with the fan recorded, ≤ 600 MB to keep 3 live.
+The harness's numbers are the server + loopback share: if they already miss the budget, the pane
+cannot make it up. Levers in order: smaller rectangles, the JPEG encoder (`turbojpeg`), a pipelined
+readback ring, the half-size draft during drags, then H.264.
+
+## Behaviour to know while measuring
+
+- Passes run on demand: input, a host message, the UI's own repaint request (control requests wake
+  it through the context's repaint callback), at most 60 a second. No frame when nothing changed,
+  when the pane is hidden, or with no credit (2 at start, one per `ack`).
+- Rectangles ≤ 65 536 px go raw; larger ones as JPEG q80 in stripes of ≤ 256 rows, encoded in
+  parallel. 200 ms after the last JPEG frame (and no input), the JPEG-covered region goes again as
+  PNG from the true pixels (the `image` JPEG encoder is 4:2:2 only, so no q95 4:4:4 refinement).
+- `ui.screenshot` is answered from the offscreen frame, also while the pane is hidden (the UI is
+  never told it is minimised or occluded).
+- Viewport commands (close, minimise, title, cursor warp, `ui.resize`'s inner size) are ignored: the
+  pane decides the size. `OpenUrl` is not opened.
+- Read-only (`policy`): the engine hook refuses and undoes changes; the backstop re-imports the kept
+  design if the revision still moved, and keeps another design that was opened instead.
+- `ask_done.ok` = an answer path was given and the pass that ran the picker's completion set no
+  error on the status line (the UI reports export failures there).
+
+## Most likely compile breaks (check these first)
+
+- `adapters/gpu.rs`: the two closures assigned to `native_adapter_selector` and `device_descriptor`
+  rely on closure signature deduction through `Arc::new` (the desktop does the same for
+  `device_descriptor`, `apps/solidcraft/src/main.rs:1641`); if the selector's fails, annotate
+  `|adapters: &[wgpu::Adapter], _surface: Option<&wgpu::Surface<'_>>|`.
+- `adapters/painter.rs`: `rs.renderer.read().frame_compositor.clone()` (an
+  `Option<Arc<dyn FrameCompositor>>`, `vendor/egui-wgpu/src/renderer.rs:300`) and
+  `DeviceLost::survive` around a closure that borrows `deltas` mutably (`lib.rs:209`).
+- `adapters/readback.rs`: `wgpu::PollType::Wait { submission_index, timeout }` (wgpu-types 30
+  `lib.rs:176`) and `get_mapped_range()` returning a `Result` (`wgpu-30.0.1/src/api/buffer.rs:620`).
+- `app/ui_host.rs`: the `RawInput` / `ViewportInfo` struct literals (egui 0.37 field names), the
+  `FullOutput` destructuring (all five fields), `viewport_output.remove(&ViewportId::ROOT)` (a
+  `BTreeMap`, `viewport.rs:179`), `ctx.global_style()` (`context.rs:2599`), `app.preferences.msaa` as
+  `u32`, `app.status` as `Option<(String, f64, bool)>` (`lib.rs:761`).
+- `domain/wire.rs`: `#[serde(tag = "k", rename_all = "snake_case", rename_all_fields = "camelCase")]`
+  (serde ≥ 1.0.183; the lock has 1.0.229).
+- `app/output.rs`: `egui::output::IMEOutput` and `egui::IMEPurpose` paths.
+- Clippy may ask for `#[allow(clippy::too_many_arguments)]`-style changes; the workspace allows that
+  one already.
