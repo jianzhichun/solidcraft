@@ -51,7 +51,9 @@ fn encode_piece(frame: &[u8], frame_w: u32, piece: &Piece) -> Result<Vec<u8>, St
             let rgb = crop(frame, frame_w, r, 3);
             let mut out = Cursor::new(Vec::with_capacity(rgb.len() / 8));
             // `image-0.25.10/src/codecs/jpeg/encoder.rs:398,479` (always 4:2:2).
-            JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY).encode(&rgb, r.w, r.h, image::ExtendedColorType::Rgb8).map_err(|e| format!("jpeg: {e}"))?;
+            JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
+                .encode(&rgb, r.w, r.h, image::ExtendedColorType::Rgb8)
+                .map_err(|e| format!("jpeg: {e}"))?;
             Ok(out.into_inner())
         }
     }
