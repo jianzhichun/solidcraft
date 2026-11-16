@@ -77,7 +77,7 @@ impl Readback {
             return Err("the frame read back short".into());
         }
         if texture.format() == wgpu::TextureFormat::Bgra8Unorm {
-            for px in out.chunks_exact_mut(4) {
+            for px in out.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
         }
