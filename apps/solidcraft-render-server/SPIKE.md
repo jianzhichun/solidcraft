@@ -182,9 +182,11 @@ readback ring, the half-size draft during drags, then H.264.
 
 ## Behaviour to know while measuring
 
-- A device that does not open (`--adapter hardware` on a host with only lavapipe, say) still sends
-  `hello` first (`backend: null`, `adapter: ""`), then `bye error` with the reason, and exits 1;
-  the reason is also on stderr.
+- A device that does not open (`--adapter hardware` on a host with only lavapipe, say): no message
+  on leg A, the reason on stderr (`render-server error …`), exit 1. The host takes that as an exit
+  before `ready` and puts the session on the viewer (a `bye` there would count as a crash). A panic
+  in the frame loop: `bye error` with the panic text, exit 4 (exit codes, for logs: 0 clean, 1 setup,
+  2 protocol, 3 device lost, 4 panic).
 - Passes run on demand: input, a host message, the UI's own repaint request (control requests wake
   it through the context's repaint callback), at most 60 a second. No frame when nothing changed,
   when the pane is hidden, or with no credit (2 at start, one per `ack`).

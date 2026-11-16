@@ -64,8 +64,8 @@ Local measurement flags, never passed by the host (SPIKE.md): `--adapter auto|ha
 Sequence:
 
 1. render server connects, opens the graphics device (`hello` names it), sends `hello` within 15 s
-   of starting. `hello` is the first message in every case: when no device opens it goes with
-   `backend: null`, `adapter: ""`, followed by `bye error` with the reason.
+   of starting. When no device opens it sends nothing, writes the reason on stderr and exits 1:
+   the host sees an exit before `ready` (its session goes to the viewer at once), not a crash.
 2. host checks `v` and the token (constant time); wrong: `error` and close. Right: the host sends
    `policy`, `resize`, `visible` (current state; `resize` may equal the flags).
 3. render server builds the pipelines, opens the control channel on `127.0.0.1:0`, draws the first
