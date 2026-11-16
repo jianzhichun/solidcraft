@@ -2049,6 +2049,19 @@ impl Session {
         for (host, _) in additional_jobs {
             self.register_render_job_host(host)?;
         }
+        let changed = !Arc::ptr_eq(&self.doc, &before.doc);
+        // Hiding or showing (`browser.visibility`) leaves the document alone, so it needs its own
+        // test: it is saved with the design and has an undo step of its own.
+        let hidden = self.visibility != before.visibility;
+        // Host read-only: what changed the design is refused, and the error path below puts it back.
+        // Before the crash journal takes the outcome, so a refused change is never replayed.
+        let r = match r {
+            Ok(_) if changed || hidden => match read_only::change_refusal(spec.id) {
+                Some(why) => Err(EngineError::Disabled(spec.id.to_string(), why)),
+                None => r,
+            },
+            r => r,
+        };
         let crash_outcome = if outermost && crash::enabled() {
             let failed = r.as_ref().err().map(ToString::to_string);
             // Commands that only read leave no trace (the journal keeps what a replay needs).
@@ -2062,23 +2075,11 @@ impl Session {
         } else {
             None
         };
-        let changed = !Arc::ptr_eq(&self.doc, &before.doc);
-        // Hiding or showing (`browser.visibility`) leaves the document alone, so it needs its own
-        // test: it is saved with the design and has an undo step of its own.
-        let hidden = self.visibility != before.visibility;
         // A Section Analysis is view state outside the design, with undo steps of its own.
         let sectioned = self.section_state() != section_before;
         if sectioned {
             before.section = Some(section_before);
         }
-        // Host read-only: what changed the design is refused, and the error path below puts it back.
-        let r = match r {
-            Ok(_) if changed || hidden => match read_only::change_refusal(spec.id) {
-                Some(why) => Err(EngineError::Disabled(spec.id.to_string(), why)),
-                None => r,
-            },
-            r => r,
-        };
         let result = match r {
             Ok((v, live_edit)) => {
                 let v = if changed { self.with_created(spec.id, params, &before, v) } else { v };
