@@ -55,6 +55,11 @@ writes `DIR/frame-0001.png` … and `DIR/frames.json` (each frame's `timing`, th
 and exits 0. It also opens the control channel and prints `control 127.0.0.1:PORT` on stderr, so M1
 and M2 scripts can ask `ui.handles`, `ui.worldToScreen`, `document.revision`.
 
+Local measurement flags, never passed by the host (SPIKE.md): `--adapter auto|hardware|software`
+(either mode), and in M1 mode `--script FILE` (wire `InputEvent`s at given frames), `--hold-ms N`
+(keep answering the control channel after the last frame), `--gap-ms N` (between frames); with no
+`SOLIDCRAFT_CONTROL_TOKEN` M1 mode makes a token and prints it as `control-token …`.
+
 Sequence:
 
 1. render server connects, sends `hello` within 15 s of starting.
