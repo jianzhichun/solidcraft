@@ -30,6 +30,7 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_SETUP: i32 = 1;
 pub const EXIT_PROTOCOL: i32 = 2;
 pub const EXIT_DEVICE_LOST: i32 = 3;
+pub const EXIT_PANIC: i32 = 4;
 
 pub struct StreamArgs {
     pub addr: SocketAddr,
@@ -76,31 +77,35 @@ pub fn run(args: StreamArgs) -> i32 {
             return EXIT_SETUP;
         }
     };
-    let hello = |backend, adapter, software| ServerMsg::Hello {
-        v: PROTOCOL_VERSION,
-        token: token.clone(),
-        pid: std::process::id(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-        backend,
-        adapter,
-        software,
-    };
     let gpu = match gpu::open(args.adapter) {
         Ok(gpu) => gpu,
         Err(e) => {
-            // `hello` is the first message whatever happens (the host refuses any other first
-            // message and drops the connection), so the reason reaches the host in `bye`.
+            // No message at all: the host takes only `hello` first (anything else is refused and
+            // dropped), and an exit before `ready` is what puts its session on the viewer at once
+            // (a `bye` would count as a crash and be retried). The reason goes to stderr, which
+            // the host keeps in its log.
             log::error!("{e}");
-            outbox.send(&hello(None, String::new(), false));
-            return finish(&outbox, writer, None, End::bye(EXIT_SETUP, ByeWhy::Error, Some(e)));
+            return finish(&outbox, writer, None, End { code: EXIT_SETUP, last: None });
         }
     };
-    outbox.send(&hello(gpu.backend, gpu.adapter.clone(), gpu.software));
+    outbox.send(&ServerMsg::Hello {
+        v: PROTOCOL_VERSION,
+        token,
+        pid: std::process::id(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        backend: gpu.backend,
+        adapter: gpu.adapter.clone(),
+        software: gpu.software,
+    });
     let ctx = egui::Context::default();
     events::wake_on_repaint(&ctx, tx);
     let (control, control_rx) = match ControlChannel::open(ctx.clone(), control_token) {
         Ok(c) => c,
-        Err(e) => return finish(&outbox, writer, None, End::bye(EXIT_SETUP, ByeWhy::Error, Some(format!("control channel: {e}")))),
+        // Before `ready`, as a device that does not open: the reason on stderr, no `bye`.
+        Err(e) => {
+            log::error!("control channel: {e}");
+            return finish(&outbox, writer, None, End { code: EXIT_SETUP, last: None });
+        }
     };
     let asks = Asks::default();
     let picker_out = outbox.clone();
@@ -123,9 +128,25 @@ pub fn run(args: StreamArgs) -> i32 {
         control_port: control.port,
         stopping: false,
     };
-    let end = stream.run(&rx);
-    drop(stream);
+    let end = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| stream.run(&rx))) {
+        Ok(end) => {
+            drop(stream);
+            end
+        }
+        // A panic in the loop (the default hook has printed it on stderr): the host hears `bye
+        // error` with it, a crash. Not dropped: a UI that panicked mid-pass may panic again in
+        // its destructors, before the host was told.
+        Err(panic) => {
+            std::mem::forget(stream);
+            End::bye(EXIT_PANIC, ByeWhy::Error, Some(panic_text(panic.as_ref())))
+        }
+    };
     finish(&outbox, writer, Some(control), end)
+}
+
+fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    let text = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned());
+    format!("panic: {}", text.unwrap_or_default())
 }
 
 /// Stop the control channel, send the last message, let the writer drain, and say the code.
