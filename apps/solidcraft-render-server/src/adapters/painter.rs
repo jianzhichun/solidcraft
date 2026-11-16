@@ -113,7 +113,8 @@ fn paint_into(
     {
         let renderer = rs.renderer.read();
         // winit.rs:970-984: a one-sample, depthless pass may be composed by the installed effect.
-        let composed = renderer.frame_compositor.as_ref().is_some_and(|effect| effect.render(&renderer, &mut encoder, &target.view, prims, &screen, clear));
+        let composed =
+            renderer.frame_compositor.as_ref().is_some_and(|effect| effect.render(&renderer, &mut encoder, &target.view, prims, &screen, clear));
         if !composed {
             // winit.rs:985-1043, without MSAA or depth (the UI pass has neither).
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

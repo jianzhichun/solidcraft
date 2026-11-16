@@ -77,7 +77,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
                 }
             }
             "--adapter" => {
-                o.adapter = Policy::parse(&value()?).filter(|p| *p != Policy::Cpu).ok_or("--adapter: auto, hardware or software (the UI needs a GPU device)")?
+                o.adapter = Policy::parse(&value()?)
+                    .filter(|p| *p != Policy::Cpu)
+                    .ok_or("--adapter: auto, hardware or software (the UI needs a GPU device)")?
             }
             "--snapshot" => snapshot = Some(PathBuf::from(value()?)),
             "--frames" => frames = Some(value()?.parse::<u32>().ok().filter(|n| *n > 0).ok_or("--frames: a positive count")?),
