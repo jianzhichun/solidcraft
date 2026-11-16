@@ -2,19 +2,28 @@
 // wire and M3's server + transport share of the latency. Node 18+, no dependencies.
 //
 //   node leg-a.mjs --bin PATH [--size 1280x800] [--dpr 2] [--adapter auto] [--open FILE]
-//                  [--case orbit|edit|idle|none] [--button secondary] [--moves 60] [--hz 120] [--idle-ms 60000] [--out DIR]
+//                  [--case orbit|edit|click|typing|idle|none, or several: orbit,click,typing] [--button secondary] [--moves 60]
+//                  [--hz 120] [--idle-ms 60000] [--clicks 5] [--click-handle toolbar:solid.extrude] [--rounds 3]
+//                  [--type-handle ribbon:search] [--out DIR]
 //                  [--policy REASON] (read-only from the start: `policy {readOnly: REASON}`)
+//
+// M3 (click, typing): each measured input's latency is input sent → first frame whose inputSeq ≥ its seq, split into the
+// server's own stages of that frame (pass, paint, readback, diff, encode) and the rest (waiting for the pass to start —
+// the pass in flight, the 60/s pacing — plus loopback and this process). typing: keys 2 and 5 (text + key, as the pane
+// sends a key typed on the canvas), then 测试 composed as a pinyin IME does (preedit c, ce, commit 测; s, sh, shi, commit 试).
+// idle: frames sent and the render server's CPU share (/proc, Linux) over the window.
 //
 // Prints one JSON summary on stdout: startup times, frames, bytes, per-stage medians from frame.timing,
 // input→frame latency (p50/p95, by frame.inputSeq), frames/s during the drag, the camera and the
 // design revision before/after (orbit), frames sent while idle (idle). Frames are acked at once.
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-const opt = { size: '1280x800', dpr: '1', adapter: 'auto', case: 'none', button: 'secondary', moves: '60', hz: '120', 'idle-ms': '60000' }
+const opt = { size: '1280x800', dpr: '1', adapter: 'auto', case: 'none', button: 'secondary', moves: '60', hz: '120', 'idle-ms': '60000',
+  clicks: '5', 'click-handle': 'toolbar:solid.extrude', rounds: '3', 'type-handle': 'ribbon:search' }
 const argv = process.argv.slice(2)
 for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1]
 if (!opt.bin) {
@@ -30,6 +39,7 @@ const marks = {}
 const frames = []
 const sentAt = new Map()
 const notes = []
+const measured = [] // { group, label, seq }: the inputs M3 times
 let sock, child, seq = 0, control
 
 // ---- leg A framing: u32 LE envelope length, u32 LE header length, JSON header, payload ----
@@ -80,10 +90,45 @@ function connectControl(port) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const mods = { alt: false, ctrl: false, shift: false, meta: false }
-function input(events) {
+function input(events, group, label) {
   seq += 1
   sentAt.set(seq, now())
   send({ k: 'input', seq, events })
+  if (group) measured.push({ group, label, seq })
+}
+const key = (k, physical, pressed) => ({ e: 'key', key: k, physical, pressed, repeat: false, mods })
+async function tap(x, y, group, label) {
+  input([{ e: 'move', x, y }])
+  await sleep(300)
+  input([{ e: 'button', x, y, button: 'primary', pressed: true, mods }])
+  await sleep(80)
+  input([{ e: 'button', x, y, button: 'primary', pressed: false, mods }], group, label)
+}
+async function escape() {
+  input([key('Escape', 'Escape', true)])
+  await sleep(30)
+  input([key('Escape', 'Escape', false)])
+  await sleep(400)
+}
+async function handle(name, prefix) {
+  const all = (await control('ui.handles', { prefix })).result ?? []
+  const h = all.find((x) => x.name === name) ?? all[0]
+  if (!h) throw new Error(`no handle ${name} (prefix ${prefix})`)
+  if (h.name !== name) notes.push(`handle ${name} missing, used ${h.name}`)
+  return h
+}
+/** CPU ms (utime + stime) and RSS of the render server, from /proc (Linux); null elsewhere. */
+let clkTck = null
+function procSample() {
+  try {
+    clkTck ??= Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim()) || 100
+    const stat = fs.readFileSync(`/proc/${child.pid}/stat`, 'utf8')
+    const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const rssKb = Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${child.pid}/status`, 'utf8'))?.[1])
+    return { at: now(), cpuMs: ((Number(f[11]) + Number(f[12])) * 1000) / clkTck, rssMb: Math.round(rssKb / 102.4) / 10 }
+  } catch {
+    return null
+  }
 }
 
 function onMessage(h, payload) {
@@ -117,6 +162,10 @@ function onMessage(h, payload) {
     case 'ask_open':
       notes.push(`${h.k} ${JSON.stringify(h)}: answered null`)
       return send({ k: 'answer', ask: h.ask, path: null })
+    case 'ime':
+      marks.ime = h.ime
+      notes.push(`ime ${JSON.stringify(h.ime)}`)
+      return
     case 'bye':
       marks.bye = now()
       notes.push(`bye ${h.why} ${h.detail ?? ''}`)
@@ -128,19 +177,26 @@ function onMessage(h, payload) {
 
 async function openDesign() {
   if (!opt.open) return
+  const t = now()
   notes.push(`ui.file: ${JSON.stringify((await control('ui.file', { path: path.resolve(opt.open) })).ok)}`)
   for (let i = 0; i < 600; i++) {
     const r = await control('ui.inspect')
     if (r.ok && !r.result?.file_busy) break
     await sleep(100)
   }
+  marks.openMs = now() - t
   await control('ui.view', { view: 'fit' })
   await sleep(1000)
 }
 
 async function runCase() {
   await openDesign()
-  if (opt.case === 'orbit') {
+  for (const c of opt.case.split(',')) await runOne(c)
+  marks.rssEnd = procSample()?.rssMb
+}
+
+async function runOne(name) {
+  if (name === 'orbit') {
     const before = { camera: (await control('ui.camera')).result, revision: (await control('document.revision')).result }
     const [cx, cy] = [W / 2, H / 2]
     const n = Number(opt.moves)
@@ -156,10 +212,11 @@ async function runCase() {
     }
     input([{ e: 'button', x: cx + 200, y: cy, button: opt.button, pressed: false, mods }])
     marks.dragTo = now()
+    marks.dragSeqTo = seq
     await sleep(500)
     const after = { camera: (await control('ui.camera')).result, revision: (await control('document.revision')).result }
     marks.orbit = { before, after }
-  } else if (opt.case === 'edit') {
+  } else if (name === 'edit') {
     // Select the first body by its browser row (its handle from the running UI), then Delete:
     // the revision must move, or stay with --policy (and the body count with it).
     const state = async () => ({
@@ -179,9 +236,8 @@ async function runCase() {
     input([{ e: 'button', x: row.x - 40, y: row.y, button: 'primary', pressed: false, mods }])
     await sleep(500)
     const selected = (await control('document.inspect', { bodies: false, timeline: false })).result?.selection
-    const key = (pressed) => ({ e: 'key', key: 'Delete', physical: 'Delete', pressed, repeat: false, mods })
-    input([key(true)])
-    input([key(false)])
+    input([key('Delete', 'Delete', true)])
+    input([key('Delete', 'Delete', false)])
     await sleep(3000)
     const after = await state()
     const status = (await control('ui.inspect')).result?.status
@@ -194,11 +250,64 @@ async function runCase() {
       after: { revision: after.revision, bodies: count(after), features: features(after) },
       status,
     }
-  } else if (opt.case === 'idle') {
+  } else if (name === 'click') {
+    // A ribbon button, timed from its release (a toolbar button acts on release), then Escape.
+    const b = await handle(opt['click-handle'], 'toolbar:')
+    marks.click = { handle: b }
+    for (let i = 0; i < Number(opt.clicks); i++) {
+      await tap(b.x, b.y, 'click', `click ${i + 1}`)
+      await sleep(600)
+      await escape()
+    }
+  } else if (name === 'typing') {
+    const f = await handle(opt['type-handle'], '')
+    marks.typing = { handle: f, rounds: [] }
+    for (let r = 0; r < Number(opt.rounds); r++) {
+      await tap(f.x, f.y)
+      await sleep(300)
+      for (const [k, code] of [['2', 'Digit2'], ['5', 'Digit5']]) {
+        input([{ e: 'text', text: k }, key(k, code, true)], 'typing', `key ${k}`)
+        await sleep(20)
+        input([key(k, code, false)])
+        await sleep(130)
+      }
+      for (const [pre, word] of [[['c', 'ce'], '测'], [['s', 'sh', 'shi'], '试']]) {
+        for (const text of pre) {
+          input([{ e: 'preedit', text, range: [text.length, text.length] }], 'typing', `preedit ${text}`)
+          await sleep(150)
+        }
+        input([{ e: 'commit', text: word }], 'typing', `commit ${word}`)
+        await sleep(150)
+      }
+      marks.typing.rounds.push({ imeOpen: marks.ime ?? null })
+      await escape()
+    }
+  } else if (name === 'idle') {
     await sleep(2000)
     const from = frames.length
-    await sleep(Number(opt['idle-ms']))
+    const before = procSample()
+    const series = [before]
+    for (let left = Number(opt['idle-ms']); left > 0; left -= 5000) {
+      await sleep(Math.min(5000, left))
+      series.push(procSample())
+    }
+    const after = series.at(-1)
     marks.idleFrames = frames.length - from
+    marks.idle = {
+      seconds: before && after ? (after.at - before.at) / 1000 : null,
+      frames: frames.length - from,
+      framesDetail: frames.slice(from).map((f) => ({ at: Math.round(f.at), inputSeq: f.inputSeq, bytes: f.bytes, codecs: f.codecs })),
+      cpuPct: before && after ? Math.round(((after.cpuMs - before.cpuMs) / (after.at - before.at)) * 10000) / 100 : null,
+      cpuMs: before && after ? after.cpuMs - before.cpuMs : null,
+      rssMb: after?.rssMb,
+      // per 5 s slice: frames received and the render server's CPU share in it
+      slices: series.slice(1).map((b, i) => {
+        const a = series[i]
+        if (!a || !b) return null
+        const n = frames.slice(from).filter((f) => f.at > a.at && f.at <= b.at).length
+        return { fromS: r1((a.at - before.at) / 1000), frames: n, cpuPct: Math.round(((b.cpuMs - a.cpuMs) / (b.at - a.at)) * 10000) / 100 }
+      }),
+    }
   }
 }
 
@@ -210,10 +319,50 @@ function stop() {
   }, 6000).unref()
 }
 
+const STAGES = ['pass', 'paint', 'readback', 'diff', 'encode']
+const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10)
+/** One measured input: its frame, the latency, the frame's own stages and the rest. */
+function timed(m) {
+  const t = sentAt.get(m.seq)
+  const f = frames.find((x) => x.inputSeq >= m.seq && x.at >= t)
+  if (!f) return { ...m, missing: true }
+  const latency = f.at - t
+  const server = STAGES.reduce((a, k) => a + (f.timing[k] ?? 0), 0)
+  return { ...m, frame: f.seq, latency: r1(latency), ...Object.fromEntries(STAGES.map((k) => [k, r1(f.timing[k])])), rest: r1(latency - server), bytes: f.bytes, codecs: f.codecs }
+}
+function group(rows) {
+  const ok = rows.filter((r) => !r.missing)
+  const p = (k, q) => r1(pct(ok.map((r) => r[k]), q))
+  return {
+    n: rows.length, missing: rows.length - ok.length,
+    latencyMs: { p50: p('latency', 50), p95: p('latency', 95), max: r1(Math.max(...ok.map((r) => r.latency))) },
+    stageMsP50: Object.fromEntries([...STAGES, 'rest'].map((k) => [k, p(k, 50)])),
+    bytesP50: pct(ok.map((r) => r.bytes), 50),
+    events: rows,
+  }
+}
+/** Drag frames: stages, the frame-to-frame cycle and how much of it the stages do not account for. */
+function dragStages(drag) {
+  const rows = drag.map((f, i) => {
+    const server = STAGES.reduce((a, k) => a + (f.timing[k] ?? 0), 0)
+    const latency = f.at - sentAt.get(f.inputSeq)
+    return { inputSeq: f.inputSeq, ...Object.fromEntries(STAGES.map((k) => [k, f.timing[k]])), server, latency, rest: latency - server, gap: i ? f.at - drag[i - 1].at : null, bytes: f.bytes, jpeg: f.codecs.filter((c) => c === 'jpeg').length, rgba: f.codecs.filter((c) => c === 'rgba').length }
+  })
+  const p = (k, q) => r1(pct(rows.map((r) => r[k]).filter((x) => x != null), q))
+  return {
+    stageMsP50: Object.fromEntries([...STAGES, 'server', 'rest', 'gap'].map((k) => [k, p(k, 50)])),
+    stageMsP95: Object.fromEntries([...STAGES, 'server', 'rest', 'gap'].map((k) => [k, p(k, 95)])),
+    bytesP50: pct(rows.map((r) => r.bytes), 50),
+    rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'number' ? r1(v) : v]))),
+  }
+}
 const pct = (xs, p) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((p / 100) * xs.length))] : null)
 function summary(code) {
   const stage = (k) => pct(frames.map((f) => f.timing[k]), 50)
-  const drag = frames.filter((f) => marks.dragSeqFrom && f.inputSeq >= marks.dragSeqFrom && f.at >= marks.dragFrom)
+  // Drag frames: the first frame carrying each input of the drag (press .. release). A later frame with the same inputSeq is
+  // the UI repainting on its own after the input (an animation), not a response to it: counted apart as `after`.
+  const inDrag = frames.filter((f) => marks.dragSeqFrom && f.inputSeq >= marks.dragSeqFrom && f.inputSeq <= marks.dragSeqTo && f.at >= marks.dragFrom)
+  const drag = inDrag.filter((f, i) => i === 0 || f.inputSeq !== inDrag[i - 1].inputSeq)
   const latency = drag.map((f) => f.at - sentAt.get(f.inputSeq)).filter((x) => x >= 0)
   const span = drag.length > 1 ? (drag.at(-1).at - drag[0].at) / 1000 : 0
   return {
@@ -223,7 +372,12 @@ function summary(code) {
     frames: frames.length,
     bytes: { total: frames.reduce((a, f) => a + f.bytes, 0), p50: pct(frames.map((f) => f.bytes), 50), max: Math.max(0, ...frames.map((f) => f.bytes)) },
     stageMsP50: { pass: stage('pass'), paint: stage('paint'), readback: stage('readback'), diff: stage('diff'), encode: stage('encode') },
-    drag: marks.dragFrom ? { frames: drag.length, fps: span ? drag.length / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) } } : undefined,
+    drag: marks.dragFrom ? { frames: drag.length, after: inDrag.length - drag.length, fps: span ? (drag.length - 1) / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) }, ...dragStages(drag) } : undefined,
+    openMs: marks.openMs,
+    rssMb: marks.rssEnd,
+    click: measured.some((m) => m.group === 'click') ? { target: marks.click, ...group(measured.filter((m) => m.group === 'click').map(timed)) } : undefined,
+    typing: measured.some((m) => m.group === 'typing') ? { target: marks.typing, ...group(measured.filter((m) => m.group === 'typing').map(timed)) } : undefined,
+    idle: marks.idle,
     orbit: marks.orbit,
     edit: marks.edit,
     idleFrames: marks.idleFrames,
