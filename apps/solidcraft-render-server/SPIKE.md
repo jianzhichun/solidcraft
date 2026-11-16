@@ -28,7 +28,11 @@ Edits to existing upstream files (design §1.1, the whole list):
   and the desktop's `control_server.rs` using it.
 - E2: `crates/engine/src/read_only.rs` (new, process-wide reason), `pub mod read_only;` and two hunks
   in `Session::execute` (`crates/engine/src/lib.rs`), and `crates/engine/tests/read_only.rs` (its own
-  test binary: the switch is process-wide).
+  test binary: the switch is process-wide). The second hunk sits before the crash journal takes the
+  command's outcome (`crash_outcome`), so a refused change is journalled as failed, never replayed.
+- E3 (bookkeeping, not in the design's table): one row in `xtask/src/layers.rs` `TABLE` registering
+  `render-server` as an app (`Class::Exempt`, like `cli` and `web`); without it `cargo xtask layers`
+  (part of `cargo xtask ci`) fails with "unknown workspace crate".
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
@@ -46,6 +50,7 @@ cargo test  -p solidcraft-engine --test read_only       # E2 through Session::ex
 cargo clippy -p solidcraft-render-server --all-targets
 cargo fmt -p solidcraft-render-server                   # never run on the writing machine: format, then commit
 cargo test  -p solidcraft-ui-egui i18n                  # the catalog guard reads every UI source, control_protocol.rs too
+cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
 cargo check -p solidcraft-ui-egui --target wasm32-unknown-unknown   # the cfg gate keeps the web build
@@ -177,6 +182,9 @@ readback ring, the half-size draft during drags, then H.264.
 
 ## Behaviour to know while measuring
 
+- A device that does not open (`--adapter hardware` on a host with only lavapipe, say) still sends
+  `hello` first (`backend: null`, `adapter: ""`), then `bye error` with the reason, and exits 1;
+  the reason is also on stderr.
 - Passes run on demand: input, a host message, the UI's own repaint request (control requests wake
   it through the context's repaint callback), at most 60 a second. No frame when nothing changed,
   when the pane is hidden, or with no credit (2 at start, one per `ack`).

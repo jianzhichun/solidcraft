@@ -34,7 +34,8 @@ the page's `input`, `resize`, `visible`, `ack` (unchanged). Everything else is t
   `RawInput.screen_rect = Rect(0, 0, w, h)` in points and
   `viewports[ROOT].native_pixels_per_point = Some(dpr)`.
 - A frame's `w`, `h` and its rectangles: **device pixels** (`round(w_css * dpr)`), at most 4096 per
-  side (a larger pane is drawn at a lower dpr, which `frame.dpr` reports).
+  side (a larger pane is drawn at a lower dpr, which `frame.dpr` reports). The pane itself may be up
+  to 16384 CSS px a side (the host refuses more); the UI is laid out over all of it.
 - Times: milliseconds, as durations only. The two processes' clocks are never compared.
 
 ## Starting (leg A)
@@ -62,11 +63,13 @@ Local measurement flags, never passed by the host (SPIKE.md): `--adapter auto|ha
 
 Sequence:
 
-1. render server connects, sends `hello` within 15 s of starting.
+1. render server connects, opens the graphics device (`hello` names it), sends `hello` within 15 s
+   of starting. `hello` is the first message in every case: when no device opens it goes with
+   `backend: null`, `adapter: ""`, followed by `bye error` with the reason.
 2. host checks `v` and the token (constant time); wrong: `error` and close. Right: the host sends
    `policy`, `resize`, `visible` (current state; `resize` may equal the flags).
-3. render server builds the device and pipelines, opens the control channel on `127.0.0.1:0`, draws
-   the first frame, sends `ready` (within 60 s of `hello`).
+3. render server builds the pipelines, opens the control channel on `127.0.0.1:0`, draws the first
+   frame, sends `ready` (within 60 s of `hello`).
 4. steady state: `frame` / `cursor` / `ime` / `copied` / `ask_*` up; `input` / `resize` / `visible` /
    `ack` / `policy` / `answer` down.
 5. end: host sends `stop` → render server finishes the frame, stops the control channel, sends `bye`,
