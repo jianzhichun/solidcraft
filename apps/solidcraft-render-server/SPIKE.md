@@ -128,6 +128,9 @@ $BIN --snapshot m2-orbit --frames 60 --gap-ms 33 --open fan.sc --size 1280x800 -
 Pass: `frames.json` revision the same on every frame; frame 4 and frame 45 differ in ≥ 50 % of the
 viewport's pixels; `ui.camera` during the hold differs from a run without `--script` by > 10° of yaw.
 
+Edit case (the revision must move): `--script spike/m2-edit.json --frames 30 --gap-ms 50` clicks the
+fan's `row:Body1` (125, 294 at 1280x800, from `ui.handles`) and presses Delete at frame 10.
+
 Over leg A (the harness plays the host: hello/token check, policy, resize, visible, acks every frame,
 answers asks with `null`, then `stop`):
 
@@ -137,6 +140,10 @@ node spike/leg-a.mjs --bin $BIN --open fan.sc --case orbit --size 1280x800 --dpr
 
 Pass: exit 0 after `bye stop`; `orbit.after.camera` yaw − `orbit.before.camera` yaw > 10° (radians in
 the reply); `orbit.*.revision` equal; `drag.frames` > 0.
+
+`--case edit` selects the first body by its browser row and presses Delete: `edit.after.revision` moves
+and the body count drops. With `--policy REASON` (read-only from the start) the revision and the body
+count stay, and `edit.status` shows the refusal with the reason.
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
 cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need
