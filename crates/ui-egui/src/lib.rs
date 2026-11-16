@@ -37,6 +37,9 @@ pub mod control_job;
 mod control_joint_drive;
 mod control_joint_pose;
 mod control_params;
+// The control server is native only (`solidcraft_control::server`).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control_protocol;
 pub mod control_switch;
 pub mod crash_ui;
 pub mod deferred;
