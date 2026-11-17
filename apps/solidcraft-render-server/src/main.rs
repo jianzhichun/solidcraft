@@ -18,7 +18,14 @@ use app::ui_host::UiOptions;
 use cli::{Mode, Parsed};
 use domain::geometry::FrameSize;
 
+/// The product this editor is part of: the UI's messages name it where they name SolidCraft, and
+/// SolidCraft's own report, update and community entries are left out
+/// (`solidcraft_ui_egui::brand`).
+const PRODUCT: &str = "SolidZ";
+
 fn main() {
+    // Before any message is read.
+    solidcraft_ui_text::set_product_name(PRODUCT);
     adapters::logging::install();
     let options = match cli::parse(std::env::args().skip(1)) {
         Ok(Parsed::Run(o)) => *o,

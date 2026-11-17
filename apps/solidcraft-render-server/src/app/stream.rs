@@ -112,7 +112,9 @@ pub fn run(args: StreamArgs) -> i32 {
     let asks = Asks::default();
     let picker_out = outbox.clone();
     let services = asks.services(Rc::new(move |m: ServerMsg| picker_out.send(&m)));
-    let ui = UiHost::new(ctx, &gpu, &args.ui, args.size, services, control_rx);
+    let mut ui = UiHost::new(ctx, &gpu, &args.ui, args.size, services, control_rx);
+    // The host's save places stay off the status line (it says where a file went itself).
+    ui.app.shown_status = Some(asks.shown_status());
     let mut stream = Stream {
         gpu,
         ui,

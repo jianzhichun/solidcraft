@@ -767,21 +767,23 @@ fn export_flat(app: &mut SolveApp, body: &str, extension: &str) -> String {
     let body = body.to_string();
     let command = if extension == "csv" { "sheet.export_bend_table" } else { "sheet.export_dxf" };
     app.pick_save(&name, &[extension], move |app, path| {
-        let message = if let Some(path) = path {
+        let (message, error) = if let Some(path) = path {
             match app.run(command, json!({"body": body, "path": path})) {
                 Ok(_) => {
                     app.set_status(solidcraft_ui_text::format("ui.exported_to", &[("path", &path)]), false);
-                    solidcraft_ui_text::format("ui.saved_to", &[("path", &path)])
+                    (solidcraft_ui_text::format("ui.saved_to", &[("path", &path)]), false)
                 }
-                Err(e) => crate::friendly_error(command, &e),
+                Err(e) => (crate::friendly_error(command, &e), true),
             }
         } else {
-            solidcraft_ui_text::tr("ui.export_cancelled").to_string()
+            (solidcraft_ui_text::tr("ui.export_cancelled").to_string(), false)
         };
+        // As the status line has it: a host that delivers the file says where it went itself.
+        let message = app.shown_status(message, error);
         if let Some(d) = app.dialog.as_mut()
             && let Kind::Sheet(Sm::FlatPattern { status, .. }) = &mut d.kind
         {
-            *status = Some(message);
+            *status = message;
         }
     });
     solidcraft_ui_text::tr("ui.choose_export_file").to_string()

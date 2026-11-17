@@ -131,6 +131,11 @@ Field names are exactly as written (JSON). Rust: one enum per direction with
 | `stop` | `why: string` | finish and exit |
 | `error` | as above | then close |
 
+A save's `answer` is a place of the host's (its staging folder): the UI writes the file there, the
+host delivers it after `ask_done` and tells the user where it went. The UI's own status message that
+names that place is not shown (an error names the file alone), so the user reads only the host's
+location; nothing else on the wire changes.
+
 ### Host ↔ page only (the render server never sees these)
 
 `attach {v, session, w, h, dpr, theme, lang}` (page → host, first), `choose_cancel {ask}`,
@@ -191,6 +196,15 @@ egui-winit does for a native window; the page cannot know which system the rende
 from `PlatformOutput.ime` (`IMEOutput { purpose, rect, cursor_rect, should_interrupt_composition }`),
 in points. The page puts its hidden text area at `cursor`, so the system's candidate box opens at the
 caret.
+
+## Product name
+
+The UI says SolidZ wherever upstream's says SolidCraft (every catalog message, in every language, the
+engine's messages on the status line and in dialogs, copied text, the exported shortcuts file's name),
+and offers none of SolidCraft's own ways out: its documentation and release pages, Report an Issue…
+(in Help and in command search), Create Issue…, crash reports, its update check, its command-line
+install, its community links.
+Fixed in the render server; there is no flag for it.
 
 ## What the render server does with the platform output
 

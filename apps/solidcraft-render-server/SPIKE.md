@@ -6,8 +6,9 @@ reasons: `dsh-plugin-solidz/docs/stream/design.md` (branch `stream`).
 
 **State.** First written, uncompiled, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
 0.37.0, wgpu 30.0.1 and the vendored egui-wgpu, with the defining `file:line` next to every
-non-obvious call. The compile phase starts with "Build" below; the most likely compile breaks are
-listed at the end.
+non-obvious call (those line numbers are v0.42.0's); compiled, measured and released on v0.42.0
+since, and moved onto v0.44.1 (same toolchain, egui and wgpu; it built with no change to this
+crate). The section at the end lists the compile breaks the first build was expected to hit.
 
 ## Files
 
@@ -48,6 +49,28 @@ Edits to existing upstream files (design §1.1, the whole list):
   `dialogs_sheet.rs` (the flat-pattern export's status lines), a test in `file_picker.rs`, and the
   messages in `assets/locales/pending/command-refusals-and-export-status.json`. Upstreamable except
   the read-only check.
+- E7 (the host's save places): `crates/ui-egui/src/lib.rs` `SolveApp::shown_status` (a hook a host
+  sets: how a status message reads, or `None` to show none) used by `set_status`, and
+  `dialogs_sheet.rs` (the flat-pattern panel's own status line through it), with a test in
+  `dialogs_sheet_tests.rs`. The render server sets it (`app/services.rs`): a message naming a save
+  place the host answered with is not shown when it says the file was written (the host says where
+  the file went, "已导出到 SolidZ/导出/…"), and names the file alone when it is an error.
+  Upstreamable as it is.
+- E8 (the product's name): `crates/ui-text/src/lib.rs` `set_product_name` / `product_name` /
+  `branded` (every catalog message says the host's name where it says SolidCraft, in every
+  language; source labels in code still find their translation), its own test binary
+  `crates/ui-text/tests/product_name.rs`; `crates/ui-egui/src/brand.rs` (new; `pub mod brand` in
+  `lib.rs`): under a host's name SolidCraft's own ways out are not offered — `help.rs` (Help items
+  and links that lead to SolidCraft: documentation, release notes, updates, Report an Issue…, Crash
+  Reports…, Connect AI assistants…, the command-line install, Ko-fi/Discord; the About window's
+  link buttons), `shortcut_box.rs` (command search leaves out Report an Issue, its status and the
+  crash-report commands), `dialogs.rs` (Create Issue…, which replaces the read-only-only rule of E6
+  for a host), `crash_ui.rs` (a crash's report button); `i18n.rs` `tr_diagnostic` (engine messages on
+  the status line and in dialogs), `edit_clipboard.rs` `leave_text` (the text copied with design
+  items), `keymap.rs` (the exported shortcuts file's name, the shortcut editor's message), `prefs.rs` (a
+  built-in theme's name, "SolidCraft 95"). The
+  render server names SolidZ before the first message is read (`main.rs`). Upstreamable as a
+  white-label switch; nothing changes while no host names a product.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
@@ -65,6 +88,9 @@ cargo test  -p solidcraft-engine --test read_only       # E2 through Session::ex
 cargo clippy -p solidcraft-render-server --all-targets
 cargo fmt -p solidcraft-render-server                   # never run on the writing machine: format, then commit
 cargo test  -p solidcraft-ui-egui i18n                  # the catalog guard reads every UI source, control_protocol.rs too
+cargo test  -p solidcraft-ui-egui --lib flat_export_status brand   # E7, E8 (the unnamed default)
+cargo test  -p solidcraft-ui-text --test product_name   # E8 named (own process)
+cargo test  -p solidcraft-engine --test user_dir        # E5
 cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
@@ -159,6 +185,20 @@ the reply); `orbit.*.revision` equal; `drag.frames` > 0.
 `--case edit` selects the first body by its browser row and presses Delete: `edit.after.revision` moves
 and the body count drops. With `--policy REASON` (read-only from the start) the revision and the body
 count stay, and `edit.status` shows the refusal with the reason.
+
+Chinese text over leg A: `--case rename --lang zh` selects the first body's row, presses F2, composes
+测试 (preedit, commit) and Enter: `rename.after` is 测试 and `rename.ime` holds the caret box the
+render server sent. The host's save places and the product's name (E7, E8):
+
+```sh
+node spike/leg-a.mjs --bin $BIN --open fan.sc --lang zh --case export,brand --answer-dir $PWD/staging --out $PWD/probe
+```
+
+Pass: `export.saves[0]` has `ok: true` and `bytes` > 0 (the file is where the answer said), and
+`export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `brand.search` lists no
+command for SolidCraft's own report, help, update or community entries (the screenshots
+`probe/brand-search-*.png` show what the search offers), `brand.help.*.shown` is empty for report,
+docs, updates and crashes, and `probe/brand-about.png` says 关于 SolidZ with no link buttons.
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
 cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need

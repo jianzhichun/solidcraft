@@ -6,6 +6,12 @@
 //                  [--hz 120] [--idle-ms 60000] [--clicks 5] [--click-handle toolbar:solid.extrude] [--rounds 3]
 //                  [--type-handle ribbon:search] [--out DIR]
 //                  [--policy REASON] (read-only from the start: `policy {readOnly: REASON}`)
+//                  [--lang zh] [--answer-dir DIR] (a save ask is answered DIR/export-<ask>/<name>, as the host's staging place)
+//
+// Cases beyond M2/M3: rename (select the first body's browser row, F2, 测试 composed by IME, Enter: the body is renamed);
+// export (command search, 导出 composed by IME, Enter: the save ask, the file written where it was answered, and no
+// status line or message naming that place; needs --answer-dir and --out); brand (command search for upstream's name
+// and its help, report and update entries, the About window: what each shows, as handles and screenshots in --out).
 //
 // M3 (click, typing): each measured input's latency is input sent → first frame whose inputSeq ≥ its seq, split into the
 // server's own stages of that frame (pass, paint, readback, diff, encode) and the rest (waiting for the pass to start —
@@ -159,9 +165,26 @@ function onMessage(h, payload) {
       }
       return
     case 'ask_save':
+      if (opt['answer-dir']) {
+        const name = String(h.name).split(/[\\/]/).pop() || 'export'
+        const dir = path.resolve(opt['answer-dir'], `export-${h.ask}`)
+        fs.mkdirSync(dir, { recursive: true })
+        const place = path.join(dir, name)
+        marks.saves ??= []
+        marks.saves.push({ ask: h.ask, name: h.name, exts: h.exts, place })
+        notes.push(`ask_save ${JSON.stringify(h)}: answered ${place}`)
+        return send({ k: 'answer', ask: h.ask, path: place })
+      }
+    // falls through: answered null
     case 'ask_open':
       notes.push(`${h.k} ${JSON.stringify(h)}: answered null`)
       return send({ k: 'answer', ask: h.ask, path: null })
+    case 'ask_done': {
+      const save = marks.saves?.find((x) => x.ask === h.ask)
+      if (save) (save.ok = h.ok), (save.bytes = fs.existsSync(save.place) ? fs.statSync(save.place).size : null)
+      notes.push(`ask_done ${JSON.stringify(h)}`)
+      return
+    }
     case 'ime':
       marks.ime = h.ime
       notes.push(`ime ${JSON.stringify(h.ime)}`)
@@ -282,6 +305,72 @@ async function runOne(name) {
       marks.typing.rounds.push({ imeOpen: marks.ime ?? null })
       await escape()
     }
+  } else if (name === 'rename') {
+    // The first body's browser row, F2, then 测试 as a pinyin IME composes it, and Enter.
+    const names = async () => ((await control('document.inspect', { bodies: 'names', timeline: false })).result?.bodies ?? []).map((b) => (typeof b === 'string' ? b : b.name))
+    const before = await names()
+    const row = (await control('ui.handles', { prefix: 'row:' })).result?.find((r) => r.name === `row:${before[0]}`)
+    if (!row) throw new Error(`no browser row for body ${before[0]}`)
+    input([{ e: 'focus', focused: true }, { e: 'move', x: row.x - 40, y: row.y }])
+    await sleep(100)
+    input([{ e: 'button', x: row.x - 40, y: row.y, button: 'primary', pressed: true, mods }])
+    input([{ e: 'button', x: row.x - 40, y: row.y, button: 'primary', pressed: false, mods }])
+    await sleep(400)
+    input([key('F2', 'F2', true)])
+    input([key('F2', 'F2', false)])
+    await sleep(400)
+    marks.ime = undefined
+    for (const [text, range] of [['ce', [2, 2]], ['测', [0, 1]]]) {
+      input([{ e: 'preedit', text, range }])
+      await sleep(200)
+    }
+    input([{ e: 'commit', text: '测试' }])
+    await sleep(200)
+    input([key('Enter', 'Enter', true)])
+    input([key('Enter', 'Enter', false)])
+    await sleep(1500)
+    marks.rename = { row: row.name, before: before[0], after: (await names())[0], ime: marks.ime ?? null }
+  } else if (name === 'export') {
+    // Command search, 导出 composed, Enter: Export itself asks where to save; the answer is a staging place.
+    const f = await handle(opt['type-handle'], '')
+    await tap(f.x, f.y)
+    await sleep(400)
+    input([{ e: 'preedit', text: 'daochu', range: [6, 6] }])
+    await sleep(200)
+    input([{ e: 'commit', text: '导出' }])
+    await sleep(800)
+    const rows = ((await control('ui.handles', { prefix: 'search:command:' })).result ?? []).map((r) => r.name)
+    input([key('Enter', 'Enter', true)])
+    input([key('Enter', 'Enter', false)])
+    for (let i = 0; i < 100 && !marks.saves?.some((x) => x.ok !== undefined); i++) await sleep(100)
+    await sleep(1500)
+    const places = (marks.saves ?? []).map((x) => x.place)
+    const named = (text) => places.some((p) => String(text).includes(p))
+    const status = (await control('ui.inspect')).result?.status ?? null
+    const messages = (await control('ui.messages')).result?.messages ?? []
+    if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'export-after.png') })
+    marks.export = { searchRows: rows.slice(0, 8), saves: marks.saves ?? [], status, statusNamesPlace: named(status?.text ?? ''), messagesNamingPlace: messages.filter((m) => named(m.text)), lastMessages: messages.slice(-3) }
+  } else if (name === 'brand') {
+    const queries = ['SolidCraft', 'solidcraft', '关于', '帮助', '报告', '问题', '更新', 'Discord', 'Ko-fi', '文档', '设置', '主题', '助手', 'AI', '插件', 'About', 'Report', 'Help']
+    marks.brand = { search: {} }
+    for (const [i, text] of queries.entries()) {
+      await control('ui.palette', { text })
+      await sleep(700)
+      marks.brand.search[text] = ((await control('ui.handles', { prefix: 'search:command:' })).result ?? []).map((r) => r.name.replace('search:command:', ''))
+      if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, `brand-search-${i}.png`) })
+      await control('ui.palette', { open: false })
+      await sleep(200)
+    }
+    marks.brand.help = {}
+    for (const item of ['report', 'docs', 'updates', 'crashes', 'about']) {
+      const r = await control('ui.help', { item })
+      await sleep(700)
+      const shown = ((await control('ui.handles', { prefix: '' })).result ?? []).map((x) => x.name).filter((n) => /^(report|issue|crash|update|about)/.test(n))
+      marks.brand.help[item] = { ok: r.ok, error: r.error ?? null, shown }
+    }
+    if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'brand-about.png') })
+    marks.brand.aboutHandles = ((await control('ui.handles', { prefix: 'about:' })).result ?? []).map((r) => r.name)
+    await escape()
   } else if (name === 'idle') {
     await sleep(2000)
     const from = frames.length
@@ -380,6 +469,9 @@ function summary(code) {
     idle: marks.idle,
     orbit: marks.orbit,
     edit: marks.edit,
+    rename: marks.rename,
+    export: marks.export,
+    brand: marks.brand,
     idleFrames: marks.idleFrames,
     notes,
   }
@@ -394,6 +486,7 @@ const server = net.createServer((s) => {
 })
 server.listen(0, '127.0.0.1', () => {
   const args = ['--stream', `127.0.0.1:${server.address().port}`, '--size', opt.size, '--dpr', opt.dpr, '--adapter', opt.adapter]
+  if (opt.lang) args.push('--lang', opt.lang)
   child = spawn(opt.bin, args, {
     env: { ...process.env, SOLIDCRAFT_RENDER_TOKEN: renderToken, SOLIDCRAFT_CONTROL_TOKEN: controlToken },
     stdio: ['ignore', 'inherit', 'inherit'],

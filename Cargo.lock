@@ -6408,6 +6408,7 @@ dependencies = [
  "solidcraft-engine",
  "solidcraft-look",
  "solidcraft-ui-egui",
+ "solidcraft-ui-text",
  "solidcraft-viewport",
  "solidcraft-viewport-gpu",
  "wgpu",

@@ -208,7 +208,8 @@ pub fn tr_name(text: &str) -> String {
     solidcraft_ui_text::locale().given_name(text)
 }
 pub fn tr_diagnostic(text: &str) -> String {
-    solidcraft_ui_text::locale().diagnostic(text)
+    // The engine's messages name the product as the catalogs do (`solidcraft_ui_text::branded`).
+    solidcraft_ui_text::branded(&solidcraft_ui_text::locale().diagnostic(text)).into_owned()
 }
 
 /// The id of an offset curve an engine error names at the start, `` `{id}` ``.
