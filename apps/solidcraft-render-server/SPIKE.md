@@ -4,8 +4,7 @@ What this is: upstream's editing UI (`SolveApp`, `embed_editor` on) with no wind
 into a texture, streamed over leg A to the host that started it (PROTOCOL.md). The design and its
 reasons: `dsh-plugin-solidz/docs/stream/design.md` (branch `stream`).
 
-**State when this file was written: nothing here has been compiled or run.** The code was written
-on a machine where cargo is forbidden, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
+**State.** First written, uncompiled, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
 0.37.0, wgpu 30.0.1 and the vendored egui-wgpu, with the defining `file:line` next to every
 non-obvious call. The compile phase starts with "Build" below; the most likely compile breaks are
 listed at the end.

@@ -108,11 +108,22 @@ fn draw(device: &Device, slot: &Mutex<Slot>, scene: &Scene, cam: &Camera, w: u32
     let drawn = capturer.rgba(scene, cam, w, h);
     slot.lock().map_err(poisoned)?.last = Some(Instant::now());
     match drawn {
+        // `crates/ui-egui/src/gpu.rs` `picture_result` (#15986): the picture renderer draws an
+        // opaque backdrop first, so a picture with no visible pixel was not drawn; the CPU draws it.
+        Ok(rgba) if invisible(&rgba) => {
+            log::warn!("GPU picture was fully transparent; drawing it with the CPU rasterizer");
+            Ok(cpu(scene, cam, w, h))
+        }
         Ok(rgba) => Ok(Picture { rgba, renderer: capturer.renderer() }),
         // `crates/ui-egui/src/gpu.rs` `picture`: once the device is lost the CPU draws them.
         Err(GpuError::DeviceLost) => Ok(cpu(scene, cam, w, h)),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Every pixel of an RGBA picture is fully transparent.
+fn invisible(rgba: &[u8]) -> bool {
+    !rgba.is_empty() && rgba.len().is_multiple_of(4) && rgba.iter().skip(3).step_by(4).all(|&alpha| alpha == 0)
 }
 
 /// The picture renderer held, or one made now; `None` when this device cannot make one.
@@ -165,5 +176,13 @@ mod tests {
         assert!(on_cpu(512, 512, false));
         assert!(!on_cpu(513, 512, false));
         assert!(!on_cpu(320, 200, true));
+    }
+
+    /// A GPU picture with no visible pixel goes to the CPU; one visible pixel keeps it.
+    #[test]
+    fn an_invisible_gpu_picture_is_redrawn() {
+        assert!(invisible(&[9, 9, 9, 0, 1, 2, 3, 0]));
+        assert!(!invisible(&[9, 9, 9, 0, 1, 2, 3, 255]));
+        assert!(!invisible(&[]));
     }
 }
