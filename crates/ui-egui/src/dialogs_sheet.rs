@@ -770,7 +770,7 @@ fn export_flat(app: &mut SolveApp, body: &str, extension: &str) -> String {
         let message = if let Some(path) = path {
             match app.run(command, json!({"body": body, "path": path})) {
                 Ok(_) => {
-                    app.set_status(format!("Exported {path}"), false);
+                    app.set_status(solidcraft_ui_text::format("ui.exported_to", &[("path", &path)]), false);
                     format!("Saved {path}")
                 }
                 Err(e) => e,
