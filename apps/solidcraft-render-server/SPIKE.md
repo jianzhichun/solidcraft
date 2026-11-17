@@ -39,6 +39,16 @@ Edits to existing upstream files (design §1.1, the whole list):
   (`egui::epaint::text::Blob`) and installs them with `FontData::from_blob`, instead of copying each
   file into every installation: one copy of each face instead of two (more while a font change is
   being applied). These files are tens of MB on macOS and Windows. Upstreamable as it is.
+- E5 (per-user folders, `--config-dir`): `crates/engine/src/recovery.rs` `set_user_dir` (a
+  process-wide folder that `default_dir`, `data_dir` and `cache_dir` answer with, so crash reports
+  follow) and `crates/engine/tests/user_dir.rs` (its own test binary). Upstreamable as it is.
+- E6 (the UI's language): `crates/ui-egui/src/i18n.rs` `tr_engine_error` (a command refused in its
+  context, a missing parameter), `dialogs.rs` (`shown_error` through it, Create Issue… translated,
+  no Create Issue for the host's read-only refusal: that check uses E2), `toolbar.rs` (Export itself
+  from command search asks where to save; `EXPORT_EXTENSIONS`, also in `context_menu.rs`),
+  `dialogs_sheet.rs` (the flat-pattern export's status lines), a test in `file_picker.rs`, and the
+  messages in `assets/locales/pending/command-refusals-and-export-status.json`. Upstreamable except
+  the read-only check.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
