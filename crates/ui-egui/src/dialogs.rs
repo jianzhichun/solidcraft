@@ -3703,14 +3703,20 @@ fn missing_pick(error: &str) -> bool {
 /// A refusal that is guidance, not a failure of the design, so the dialog offers nothing to
 /// report (#10181): the command is not available here, or the pick is in the sketch already.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
-    already_linked(error) || command_disabled(app, d, error) || held_read_only(d, error)
+    already_linked(error) || command_disabled(app, d, error) || held_read_only(error)
 }
 
-/// The embedding host's read-only refusal of this dialog's command ([`solidcraft_engine::read_only`],
-/// an expired licence): the host's reason, nothing to report.
-fn held_read_only(d: &Dialog, error: &str) -> bool {
-    let (Some(id), Some(why)) = (d.command(), solidcraft_engine::read_only::reason()) else { return false };
-    error == solidcraft_engine::EngineError::Disabled(id.to_string(), why).to_string()
+/// The embedding host's read-only refusal ([`solidcraft_engine::read_only`], an expired licence)
+/// of any command the dialog ran (its own, or one its options or edits run): the host's reason,
+/// nothing to report.
+fn held_read_only(error: &str) -> bool {
+    solidcraft_engine::read_only::reason().is_some_and(|why| refused_for(error, &why))
+}
+
+/// `error` is a command's refusal in this context (`EngineError::Disabled`) for `why`.
+fn refused_for(error: &str, why: &str) -> bool {
+    let id = error.strip_prefix('`').and_then(|rest| rest.split_once('`')).map(|(id, _)| id);
+    id.is_some_and(|id| error == solidcraft_engine::EngineError::Disabled(id.to_string(), why.to_string()).to_string())
 }
 
 /// Project's or Intersect's refusal of a pick the sketch already holds ("already intersected into
@@ -9692,6 +9698,23 @@ mod right_click_tests {
         right_click(&mut h, json!({"world": [25, 15, 20]}));
         assert!(h.app.viewport.context_menu.is_some());
         assert!(hint(&h).is_none());
+    }
+}
+
+#[cfg(test)]
+mod held_read_only_tests {
+    use super::refused_for;
+
+    /// The host's read-only refusal of whichever command a dialog ran offers nothing to report;
+    /// a refusal for another reason, or another error naming the reason, is not taken for it.
+    #[test]
+    fn only_the_hosts_reason_is_taken_for_its_refusal() {
+        let why = "试用已结束";
+        assert!(refused_for("`solid.box` is not available right now: 试用已结束", why));
+        assert!(refused_for("`sketch.trim` is not available right now: 试用已结束", why));
+        assert!(!refused_for("`sketch.project` is not available right now: no sketch is being edited", why));
+        assert!(!refused_for("`solid.box` failed: 试用已结束", why));
+        assert!(!refused_for("试用已结束", why));
     }
 }
 
