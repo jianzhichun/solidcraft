@@ -18,6 +18,8 @@ profile = ["solidcraft-engine/profile"]
 
 [dependencies]
 solidcraft-ui-egui = { workspace = true }
+# The product name the UI's messages say.
+solidcraft-ui-text = { workspace = true }
 solidcraft-engine = { workspace = true }
 solidcraft-control = { workspace = true }
 # Adapter tiers, the native backends and the D3D12 shader compiler (the headless device); the

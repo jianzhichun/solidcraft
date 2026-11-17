@@ -3780,8 +3780,9 @@ fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: &mut 
                             ui.ctx().copy_text(error.clone());
                         }
                     }
-                    // A value the field flags is the user's to change, not a failure to report.
-                    if matches!(plain, Some(FilletRefusal::InField)) {
+                    // A value the field flags is the user's to change, not a failure to report;
+                    // a host product takes reports its own way (`brand`).
+                    if matches!(plain, Some(FilletRefusal::InField)) || !crate::brand::own_report_flow() {
                         return;
                     }
                     let response = crate::ui_kit::button(ui, solidcraft_ui_text::tr_label("Create Issue…"), crate::ui_kit::Button::Normal);

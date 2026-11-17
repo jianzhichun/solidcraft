@@ -16,6 +16,7 @@ pub mod ai_connect;
 pub use solidcraft_ui_kit::app_bar;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
+pub mod brand;
 pub mod browser;
 pub mod browser_canvas;
 pub mod browser_prompts;
@@ -795,6 +796,11 @@ pub struct SolveApp {
     /// When Esc was last pressed (input time): a second press soon after finishes the sketch.
     pub last_escape: Option<f64>,
     pub status: Option<(String, f64, bool)>,
+    /// How a status message reads where a host delivers the files its save pickers were answered
+    /// with (an embedding host's staging folder): given the text and whether it is an error, the
+    /// text to show, or `None` to show nothing (the host says where the file went itself). None:
+    /// every message as it is.
+    pub shown_status: Option<Box<dyn Fn(&str, bool) -> Option<String>>>,
     /// The status message offers Undo (a click on it undoes the last step), as after an automatic stand-up.
     pub status_undo: bool,
     pub quit_requested: bool,
@@ -1099,6 +1105,7 @@ impl SolveApp {
             escape_owner: None,
             last_escape: None,
             status: None,
+            shown_status: None,
             status_undo: false,
             quit_requested: false,
             autosave: None,
@@ -3194,10 +3201,19 @@ impl SolveApp {
     }
 
     pub fn set_status(&mut self, s: impl Into<String>, error: bool) {
-        let (text, at) = (i18n::tr_diagnostic(&s.into()), now_ms());
+        let Some(text) = self.shown_status(i18n::tr_diagnostic(&s.into()), error) else { return };
+        let at = now_ms();
         self.messages.push(&text, error, at);
         self.status = Some((text, at, error));
         self.status_undo = false;
+    }
+
+    /// `text` as the host shows it ([`Self::shown_status`]); `None`: not shown at all.
+    pub(crate) fn shown_status(&self, text: String, error: bool) -> Option<String> {
+        match &self.shown_status {
+            Some(shown) => shown(&text, error),
+            None => Some(text),
+        }
     }
 
     /// Tell the user when the open design came from a newer SolidCraft: the notice on the status
