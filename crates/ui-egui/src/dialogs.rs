@@ -3651,7 +3651,14 @@ fn missing_pick(error: &str) -> bool {
 /// A refusal that is guidance, not a failure of the design, so the dialog offers nothing to
 /// report (#10181): the command is not available here, or the pick is in the sketch already.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
-    already_linked(error) || command_disabled(app, d, error)
+    already_linked(error) || command_disabled(app, d, error) || held_read_only(d, error)
+}
+
+/// The embedding host's read-only refusal of this dialog's command ([`solidcraft_engine::read_only`],
+/// an expired licence): the host's reason, nothing to report.
+fn held_read_only(d: &Dialog, error: &str) -> bool {
+    let (Some(id), Some(why)) = (d.command(), solidcraft_engine::read_only::reason()) else { return false };
+    error == solidcraft_engine::EngineError::Disabled(id.to_string(), why).to_string()
 }
 
 /// Project's or Intersect's refusal of a pick the sketch already holds ("already intersected into
@@ -3771,7 +3778,7 @@ fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: &mut 
                     if matches!(plain, Some(FilletRefusal::InField)) {
                         return;
                     }
-                    let response = crate::ui_kit::button(ui, "Create Issue…", crate::ui_kit::Button::Normal);
+                    let response = crate::ui_kit::button(ui, solidcraft_ui_text::tr_label("Create Issue…"), crate::ui_kit::Button::Normal);
                     crate::scenario::publish_handle("dialog:create_issue", response.rect.center());
                     if response.clicked() {
                         crate::issue_report::begin(app, ctx, Some(d), Some(&error));
@@ -3859,7 +3866,7 @@ fn reveal_refusal(on_ok: bool, typing: bool, shown: Option<&str>, error: &str) -
 /// message is in the catalogs.
 fn shown_error(error: &str) -> String {
     let msg = error.strip_prefix("invalid parameters for `").and_then(|rest| rest.split_once("`: ")).map_or(error, |(_, msg)| msg);
-    crate::i18n::tr_diagnostic(solidcraft_ui_text::tr_label(msg))
+    crate::i18n::tr_diagnostic(&crate::i18n::tr_engine_error(solidcraft_ui_text::tr_label(msg)))
 }
 
 /// Find the Boundary Fill cells again when the tool bodies changed (keeping the choices of
