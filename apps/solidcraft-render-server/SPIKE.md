@@ -69,8 +69,17 @@ Edits to existing upstream files (design §1.1, the whole list):
   the status line and in dialogs), `edit_clipboard.rs` `leave_text` (the text copied with design
   items), `keymap.rs` (the exported shortcuts file's name, the shortcut editor's message), `prefs.rs` (a
   built-in theme's name, "SolidCraft 95"). The
-  render server names SolidZ before the first message is read (`main.rs`). Upstreamable as a
-  white-label switch; nothing changes while no host names a product.
+  render server names SolidZ before the first message is read (`main.rs`). Under that name
+  `issue_report.rs` drafts no report whatever path asks (`begin`, `begin_crash`), `viewport.rs`
+  offers no Report… on an error toast and `tickets/agent.rs` takes no agent's report. Upstreamable
+  as a white-label switch; nothing changes while no host names a product.
+- E9 (problem reports refused): `crates/engine/src/report_issue.rs` `refuse(reason)` / `refusal()`
+  (process-wide) and its check first thing in `diagnostics.report_issue`
+  (`crates/engine/src/cmd/diagnostics.rs`): refused, the command gathers, queues and sends nothing
+  and says why, whatever app is attached; its own test binary
+  `crates/engine/tests/report_issue_refused.rs`. The render server refuses from the start
+  (`main.rs`): upstream's report sends system info, the log and a screenshot to its ticket site,
+  and over the control channel this process would count as the app that files it.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
@@ -91,6 +100,7 @@ cargo test  -p solidcraft-ui-egui i18n                  # the catalog guard read
 cargo test  -p solidcraft-ui-egui --lib flat_export_status brand   # E7, E8 (the unnamed default)
 cargo test  -p solidcraft-ui-text --test product_name   # E8 named (own process)
 cargo test  -p solidcraft-engine --test user_dir        # E5
+cargo test  -p solidcraft-engine --test report_issue_refused   # E9 (own process)
 cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
@@ -198,7 +208,8 @@ Pass: `export.saves[0]` has `ok: true` and `bytes` > 0 (the file is where the an
 `export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `brand.search` lists no
 command for SolidCraft's own report, help, update or community entries (the screenshots
 `probe/brand-search-*.png` show what the search offers), `brand.help.*.shown` is empty for report,
-docs, updates and crashes, and `probe/brand-about.png` says 关于 SolidZ with no link buttons.
+docs, updates and crashes, and `brand.reportIssue` is a refusal ("这里不能发送问题报告"). The About
+window is not drawn in embed mode at all (Help lives in the application bar).
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
 cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need
