@@ -203,7 +203,8 @@ The UI says SolidZ wherever upstream's says SolidCraft (every catalog message, i
 engine's messages on the status line and in dialogs, copied text, the exported shortcuts file's name),
 and offers none of SolidCraft's own ways out: its documentation and release pages, Report an Issue…
 (in Help and in command search), Create Issue…, crash reports, its update check, its command-line
-install, its community links.
+install, its community links. `diagnostics.report_issue` refuses in this process whoever asks (the
+UI or a client of the control channel): "当前不可用：这里不能发送问题报告"; nothing is gathered or sent.
 Fixed in the render server; there is no flag for it.
 
 ## What the render server does with the platform output

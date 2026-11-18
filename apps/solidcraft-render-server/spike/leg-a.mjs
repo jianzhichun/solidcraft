@@ -11,7 +11,8 @@
 // Cases beyond M2/M3: rename (select the first body's browser row, F2, 测试 composed by IME, Enter: the body is renamed);
 // export (command search, 导出 composed by IME, Enter: the save ask, the file written where it was answered, and no
 // status line or message naming that place; needs --answer-dir and --out); brand (command search for upstream's name
-// and its help, report and update entries, the About window: what each shows, as handles and screenshots in --out).
+// and its help, report and update entries, the About window, and diagnostics.report_issue over the control channel, which
+// must refuse: what each shows, as handles and screenshots in --out).
 //
 // M3 (click, typing): each measured input's latency is input sent → first frame whose inputSeq ≥ its seq, split into the
 // server's own stages of that frame (pass, paint, readback, diff, encode) and the rest (waiting for the pass to start —
@@ -368,6 +369,9 @@ async function runOne(name) {
       const shown = ((await control('ui.handles', { prefix: '' })).result ?? []).map((x) => x.name).filter((n) => /^(report|issue|crash|update|about)/.test(n))
       marks.brand.help[item] = { ok: r.ok, error: r.error ?? null, shown }
     }
+    // The model's way in: the command itself over the control channel must refuse.
+    const asked = await control('engine.execute', { command: 'diagnostics.report_issue', params: { title: 'probe' } })
+    marks.brand.reportIssue = { ok: asked.ok, error: asked.error ?? null }
     if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'brand-about.png') })
     marks.brand.aboutHandles = ((await control('ui.handles', { prefix: 'about:' })).result ?? []).map((r) => r.name)
     await escape()

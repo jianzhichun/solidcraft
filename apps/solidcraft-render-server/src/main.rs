@@ -23,9 +23,15 @@ use domain::geometry::FrameSize;
 /// (`solidcraft_ui_egui::brand`).
 const PRODUCT: &str = "SolidZ";
 
+/// Why `diagnostics.report_issue` refuses here (shown as "<command>当前不可用：<this>").
+const REPORTS_REFUSED: &str = "这里不能发送问题报告";
+
 fn main() {
     // Before any message is read.
     solidcraft_ui_text::set_product_name(PRODUCT);
+    // SolidCraft's own problem reports (system info, the log, a screenshot to its ticket site) never
+    // leave from here, whoever asks: the user's UI or the model over the control channel.
+    solidcraft_engine::report_issue::refuse(Some(REPORTS_REFUSED));
     adapters::logging::install();
     let options = match cli::parse(std::env::args().skip(1)) {
         Ok(Parsed::Run(o)) => *o,
