@@ -1526,6 +1526,10 @@ impl SolveApp {
         // The rules below name registered ids; a command spelled in another case is the same
         // command (the engine runs it), so it meets the same rules.
         let id = solidcraft_engine::find_command(id).map_or(id, |spec| spec.id);
+        // A command the host refuses here (`brand::refuse_commands`), from the control channel too.
+        if let Some(refused) = brand::refusal(id) {
+            return Err(refused);
+        }
         crate::plugins::sync_policy(self);
         if plugins::busy(self) && matches!(id.to_ascii_lowercase().as_str(), "plugin.install" | "plugin.remove") {
             return Err(self.tr("prefs.plugin_busy").into());
@@ -2149,7 +2153,9 @@ impl SolveApp {
             return;
         }
         if id == "ui.assistant" {
-            if agent_chat::shown(self) {
+            if let Some(refused) = brand::refusal(id) {
+                self.set_status(i18n::tr_engine_error(&refused), true);
+            } else if agent_chat::shown(self) {
                 agent_chat::toggle(self);
             }
             return;

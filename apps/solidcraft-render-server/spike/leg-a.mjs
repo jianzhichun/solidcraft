@@ -372,6 +372,10 @@ async function runOne(name) {
     // The model's way in: the command itself over the control channel must refuse.
     const asked = await control('engine.execute', { command: 'diagnostics.report_issue', params: { title: 'probe' } })
     marks.brand.reportIssue = { ok: asked.ok, error: asked.error ?? null }
+    // Upstream's Assistant: refused as a command and through its own control, whoever asks.
+    const assistant = await control('engine.execute', { command: 'ui.assistant', params: {} })
+    const agent = await control('ui.agent_chat', { connect: true })
+    marks.brand.assistant = { ok: assistant.ok, error: assistant.error ?? null, agentChat: { ok: agent.ok, error: agent.error ?? null } }
     if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'brand-about.png') })
     marks.brand.aboutHandles = ((await control('ui.handles', { prefix: 'about:' })).result ?? []).map((r) => r.name)
     await escape()

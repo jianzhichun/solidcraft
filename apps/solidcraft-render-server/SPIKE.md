@@ -71,7 +71,13 @@ Edits to existing upstream files (design §1.1, the whole list):
   built-in theme's name, "SolidCraft 95"). The
   render server names SolidZ before the first message is read (`main.rs`). Under that name
   `issue_report.rs` drafts no report whatever path asks (`begin`, `begin_crash`), `viewport.rs`
-  offers no Report… on an error toast and `tickets/agent.rs` takes no agent's report. Upstreamable
+  offers no Report… on an error toast and `tickets/agent.rs` takes no agent's report. Commands a
+  host refuses (`brand::refuse_commands`, per UI thread, with the host's reason): refused when run
+  (`lib.rs` `run`, the control channel's way in too) or started (`start`), no key (`keymap.rs`),
+  not in command search; the render server refuses `ui.assistant` (`app/ui_host.rs`), so upstream's
+  Assistant is not shown (`agent_chat/mod.rs` `shown`: no panel, button or panel restored from a
+  layout), starts no agent process (`connect`) and its control (`ui.agent_chat`) refuses. Test:
+  `brand.rs` `a_refused_assistant_is_refused_and_not_offered`. Upstreamable
   as a white-label switch; nothing changes while no host names a product.
 - E9 (problem reports refused): `crates/engine/src/report_issue.rs` `refuse(reason)` / `refusal()`
   (process-wide) and its check first thing in `diagnostics.report_issue`
@@ -208,7 +214,9 @@ Pass: `export.saves[0]` has `ok: true` and `bytes` > 0 (the file is where the an
 `export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `brand.search` lists no
 command for SolidCraft's own report, help, update or community entries (the screenshots
 `probe/brand-search-*.png` show what the search offers), `brand.help.*.shown` is empty for report,
-docs, updates and crashes, and `brand.reportIssue` is a refusal ("这里不能发送问题报告"). The About
+docs, updates and crashes, `brand.reportIssue` is a refusal ("这里不能发送问题报告"), `brand.search.助手`
+offers no `ui.assistant`, and `brand.assistant` (the command and `ui.agent_chat {connect}`) are refusals
+("这里不提供助手，请用对话里的助手"). The About
 window is not drawn in embed mode at all (Help lives in the application bar).
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,

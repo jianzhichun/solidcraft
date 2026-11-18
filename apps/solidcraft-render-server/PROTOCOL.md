@@ -205,6 +205,9 @@ and offers none of SolidCraft's own ways out: its documentation and release page
 (in Help and in command search), Create Issue…, crash reports, its update check, its command-line
 install, its community links. `diagnostics.report_issue` refuses in this process whoever asks (the
 UI or a client of the control channel): "当前不可用：这里不能发送问题报告"; nothing is gathered or sent.
+Upstream's Assistant (a chat that starts coding agents installed on the computer) is not offered:
+`ui.assistant` and `ui.agent_chat` refuse ("这里不提供助手，请用对话里的助手"), and no panel, key, search
+row or agent process exists; the host's own chat is the assistant.
 Fixed in the render server; there is no flag for it.
 
 ## What the render server does with the platform output
