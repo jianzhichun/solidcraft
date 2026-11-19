@@ -1,6 +1,6 @@
 //! The headless graphics device: an adapter picked with no surface, its device, and egui-wgpu's
 //! `RenderState`. With no surface the target format is `Rgba8Unorm`
-//! (`vendor/egui-wgpu/src/lib.rs:476-482`, `preferred_framebuffer_format` `:679-695`), so read-back
+//! (`vendor/egui/crates/egui-wgpu/src/lib.rs:476-482`, `preferred_framebuffer_format` `:679-695`), so read-back
 //! bytes are RGBA in gamma space, as a window would show them.
 
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub struct Gpu {
 /// preferred backend (Windows D3D12 first, as `apps/solidcraft/src/startup.rs:435` `WINDOWS_ORDER`),
 /// with the scene's samples `msaa` chooses for frames at `dpr`.
 pub fn open(policy: Policy, msaa: Msaa, dpr: f32) -> Result<Gpu, String> {
-    // `vendor/egui-wgpu/src/setup.rs:241`: an instance with no display handle (headless).
+    // `vendor/egui/crates/egui-wgpu/src/setup.rs:241`: an instance with no display handle (headless).
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     // Metal on macOS, D3D12 and Vulkan on Windows, Vulkan and GL elsewhere; `WGPU_BACKEND` narrows
     // them (`crates/viewport-gpu/src/select.rs:120`).
@@ -45,7 +45,7 @@ pub fn open(policy: Policy, msaa: Msaa, dpr: f32) -> Result<Gpu, String> {
     if cfg!(all(target_os = "macos", target_arch = "x86_64")) && std::env::var_os("WGPU_VALIDATION_INDIRECT_CALL").is_none() {
         setup.instance_descriptor.flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
     }
-    // `NativeAdapterSelectorMethod` (`vendor/egui-wgpu/src/setup.rs:155`): `Ok(None)` would fall
+    // `NativeAdapterSelectorMethod` (`vendor/egui/crates/egui-wgpu/src/setup.rs:155`): `Ok(None)` would fall
     // back to wgpu's own request, which ignores the policy, so a refusal is an error here.
     setup.native_adapter_selector = Some(Arc::new(move |adapters, _surface| choose(adapters, policy).map(Some)));
     // A float depth buffer with a stencil wherever the adapter has it, as the desktop app asks
@@ -61,12 +61,12 @@ pub fn open(policy: Policy, msaa: Msaa, dpr: f32) -> Result<Gpu, String> {
         d
     });
     let config = egui_wgpu::WgpuConfiguration { wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup), ..Default::default() };
-    // `vendor/egui-wgpu/src/setup.rs:97`.
+    // `vendor/egui/crates/egui-wgpu/src/setup.rs:97`.
     let instance = pollster::block_on(config.wgpu_setup.new_instance());
     // The UI's own pass: one sample, no depth; the viewport draws its scene offscreen with its own
     // depth and MSAA and blits it (`apps/solidcraft/src/main.rs:1251-1257`).
     let options = egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, ..Default::default() };
-    // `vendor/egui-wgpu/src/lib.rs:389`: no surface; also the device-lost watch (`:471`).
+    // `vendor/egui/crates/egui-wgpu/src/lib.rs:389`: no surface; also the device-lost watch (`:471`).
     let rs = pollster::block_on(egui_wgpu::RenderState::create(&config, &instance, None, options)).map_err(|e| format!("graphics device: {e}"))?;
     // With no surface the format is always `Rgba8Unorm` (above): read-back rows are RGBA as they are.
     if rs.target_format != wgpu::TextureFormat::Rgba8Unorm {
@@ -74,7 +74,7 @@ pub fn open(policy: Policy, msaa: Msaa, dpr: f32) -> Result<Gpu, String> {
     }
     let info = rs.adapter.get_info();
     let depth_bits = if rs.device.features().contains(solidcraft_viewport_gpu::FLOAT_DEPTH_STENCIL) { 32 } else { 24 };
-    // `vendor/egui-wgpu/src/lib.rs:823`; the rule the desktop and web apps share (`crates/ui-egui/src/gpu.rs:110`).
+    // `vendor/egui/crates/egui-wgpu/src/lib.rs:823`; the rule the desktop and web apps share (`crates/ui-egui/src/gpu.rs:110`).
     let supported_samples =
         egui_wgpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, egui_wgpu::depth_format_from_bits(depth_bits, STENCIL_BITS));
     // Then the backend's own rule (OpenGL draws 1), shared by the desktop and web apps.

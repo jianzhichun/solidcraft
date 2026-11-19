@@ -7,8 +7,11 @@ reasons: `dsh-plugin-solidz/docs/stream/design.md` (branch `stream`).
 **State.** First written, uncompiled, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
 0.37.0, wgpu 30.0.1 and the vendored egui-wgpu, with the defining `file:line` next to every
 non-obvious call (those line numbers are v0.42.0's); compiled, measured and released on v0.42.0
-since, and moved onto v0.44.1 (same toolchain, egui and wgpu; it built with no change to this
-crate). The section at the end lists the compile breaks the first build was expected to hit.
+since, moved onto v0.44.1 (same toolchain, egui and wgpu; it built with no change to this
+crate), then onto v0.45.0 (same toolchain 1.99.1, egui 0.37 and wgpu 30; upstream's control
+protocol gained `stop_on_disconnect` and the joint-drive and plugin-tool capabilities, which E1
+carries; Export gained OpenUSD, which E6's format list carries). The section at the end lists the
+compile breaks the first build was expected to hit.
 
 ## Files
 
@@ -27,7 +30,9 @@ crate). The section at the end lists the compile breaks the first build was expe
 Edits to existing upstream files (design §1.1, the whole list):
 - E1: `crates/ui-egui/src/control_protocol.rs` (new, `AppProtocol` moved unchanged from
   `apps/solidcraft/src/control_server.rs`), its `pub mod` in `crates/ui-egui/src/lib.rs` (native only),
-  and the desktop's `control_server.rs` using it.
+  and the desktop's `control_server.rs` using it. On v0.45.0 the protocol it moved also stops a
+  `control.joint_drive` whose client disconnects and advertises `plugin_tools`, `joint_drive` and
+  `joint_pose` (upstream's, kept as they are: the UI crate answers those requests in any host).
 - E2: `crates/engine/src/read_only.rs` (new, process-wide reason), `pub mod read_only;` and two hunks
   in `Session::execute` (`crates/engine/src/lib.rs`), and `crates/engine/tests/read_only.rs` (its own
   test binary: the switch is process-wide). The second hunk sits before the crash journal takes the
@@ -45,7 +50,8 @@ Edits to existing upstream files (design §1.1, the whole list):
 - E6 (the UI's language): `crates/ui-egui/src/i18n.rs` `tr_engine_error` (a command refused in its
   context, a missing parameter), `dialogs.rs` (`shown_error` through it, Create Issue… translated,
   no Create Issue for the host's read-only refusal: that check uses E2), `toolbar.rs` (Export itself
-  from command search asks where to save; `EXPORT_EXTENSIONS`, also in `context_menu.rs`),
+  from command search asks where to save; `EXPORT_EXTENSIONS`, also in `context_menu.rs`, with
+  v0.45.0's OpenUSD extensions; the status line keeps upstream's "(skipped …)"),
   `dialogs_sheet.rs` (the flat-pattern export's status lines), a test in `file_picker.rs`, and the
   messages in `assets/locales/pending/command-refusals-and-export-status.json`. Upstreamable except
   the read-only check.
@@ -380,7 +386,7 @@ footprint must be read again there.
   `device_descriptor`, `apps/solidcraft/src/main.rs:1641`); if the selector's fails, annotate
   `|adapters: &[wgpu::Adapter], _surface: Option<&wgpu::Surface<'_>>|`.
 - `adapters/painter.rs`: `rs.renderer.read().frame_compositor.clone()` (an
-  `Option<Arc<dyn FrameCompositor>>`, `vendor/egui-wgpu/src/renderer.rs:300`) and
+  `Option<Arc<dyn FrameCompositor>>`, `vendor/egui/crates/egui-wgpu/src/renderer.rs:300`) and
   `DeviceLost::survive` around a closure that borrows `deltas` mutably (`lib.rs:209`).
 - `adapters/readback.rs`: `wgpu::PollType::Wait { submission_index, timeout }` (wgpu-types 30
   `lib.rs:176`) and `get_mapped_range()` returning a `Result` (`wgpu-30.0.1/src/api/buffer.rs:620`).

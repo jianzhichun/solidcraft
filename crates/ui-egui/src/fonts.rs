@@ -1071,8 +1071,8 @@ mod tests {
     /// for Hangul draws Hangul. A machine without one finds none, which says nothing.
     #[test]
     fn the_system_search_finds_each_script_in_its_own_list() {
-        let has = |bytes: &Vec<u8>, text: &str| {
-            let face = ttf_parser::Face::parse(bytes, 0).unwrap();
+        let has = |bytes: &egui::epaint::text::Blob, text: &str| {
+            let face = ttf_parser::Face::parse((**bytes).as_ref(), 0).unwrap();
             text.chars().all(|c| face.glyph_index(c).is_some())
         };
         let found = system_fallbacks();

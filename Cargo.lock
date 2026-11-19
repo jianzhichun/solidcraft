@@ -6393,7 +6393,7 @@ dependencies = [
 
 [[package]]
 name = "solidcraft-render-server"
-version = "0.44.1"
+version = "0.45.0"
 dependencies = [
  "arboard",
  "egui",

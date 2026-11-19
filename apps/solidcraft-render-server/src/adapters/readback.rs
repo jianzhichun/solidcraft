@@ -1,5 +1,5 @@
 //! The painted texture back on the CPU: one copy into a reused `MAP_READ` buffer with rows padded
-//! to 256 bytes (as `vendor/egui-wgpu/src/capture.rs:122-190` and
+//! to 256 bytes (as `vendor/egui/crates/egui-wgpu/src/capture.rs:122-190` and
 //! `crates/viewport-gpu/src/capture.rs:299-337` do), a blocking wait, and the mapped rows handed
 //! to the caller as they are: the frame stream compares and copies straight from them, so no
 //! second full frame is kept on the CPU. Synchronous on purpose (lowest latency for one frame).

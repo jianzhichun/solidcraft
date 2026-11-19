@@ -1,5 +1,5 @@
 //! One frame's paint into the offscreen texture: the calls egui-wgpu's own window painter makes,
-//! in the same order (`vendor/egui-wgpu/src/winit.rs:680-1095`, `Painter::paint_frame`), with our
+//! in the same order (`vendor/egui/crates/egui-wgpu/src/winit.rs:680-1095`, `Painter::paint_frame`), with our
 //! texture where the window's surface texture was. The 3D viewport is a paint callback
 //! (`crates/viewport-egui/src/lib.rs:134,156`), so the model is drawn by this same pass.
 
@@ -42,7 +42,7 @@ impl OffscreenPainter {
         prims: &[egui::ClippedPrimitive],
         deltas: &mut egui::TexturesDelta,
     ) -> Painted {
-        // `vendor/egui-wgpu/src/lib.rs:144-221`: the device-lost flag, the probe before uploads
+        // `vendor/egui/crates/egui-wgpu/src/lib.rs:144-221`: the device-lost flag, the probe before uploads
         // (a queue write is the first call to meet a lost device and panics inside wgpu), and
         // `survive` for a loss that lands mid-frame (winit.rs:863-880).
         let lost = &rs.device_lost;
@@ -97,7 +97,7 @@ fn paint_into(
         effect.begin_viewport(egui::ViewportId::ROOT.0.value());
     }
     let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("render-server frame") });
-    // `vendor/egui-wgpu/src/renderer.rs:129`.
+    // `vendor/egui/crates/egui-wgpu/src/renderer.rs:129`.
     let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: target.size, pixels_per_point };
     // winit.rs:900-920: textures first, then the buffers, which run the paint callbacks' prepare
     // and hand back their command buffers (and tell the compositor the screen, renderer.rs:1030).

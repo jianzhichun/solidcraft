@@ -399,7 +399,7 @@ fn flat_export_status_is_translated_and_keeps_the_hosts_place_out() {
     let _zh = solidcraft_ui_text::scope("zh");
     let mut app = plate(crate::ui_kit::LayoutMode::Docked);
     app.run("sheet.flange", json!({"sketch": "Base"})).unwrap();
-    let body = app.session.model.state().sheets[0].body.clone();
+    let body = app.session.model.state().surface_sheets[0].body.clone();
     app.start("sheet.flat_pattern");
     let place = std::env::temp_dir().join(format!("solidcraft-staging-{}", std::process::id())).join("x.dxf");
     std::fs::create_dir_all(place.parent().unwrap()).unwrap();
