@@ -86,6 +86,14 @@ Edits to existing upstream files (design §1.1, the whole list):
   `crates/engine/tests/report_issue_refused.rs`. The render server refuses from the start
   (`main.rs`): upstream's report sends system info, the log and a screenshot to its ticket site,
   and over the control channel this process would count as the app that files it.
+- E10 (CJK text in the middle of its line): `crates/ui-egui/src/fonts.rs` `line_gap_centring`, used
+  by `with_shared_fallback`: a CJK, Chinese or Hangul system face with a line gap is drawn half the
+  gap lower (`FontTweak::y_offset_factor`), as primary face or fallback. egui lays a face's whole
+  line gap out below its glyphs, so on a Mac without PingFang the Chinese UI, led by Hiragino Sans
+  GB (a line gap of half an em), sat a quarter of a line high. The gap is the one egui's metrics
+  read (skrifa: OS/2's with USE_TYPO_METRICS, else hhea's); a face without one (Noto Sans CJK,
+  Microsoft YaHei) is unchanged. Tests: `fonts::tests::a_face_is_moved_down_by_half_the_line_gap_egui_reads`,
+  `fonts::tests::chinese_with_a_line_gap_sits_in_the_middle_of_its_row`. Upstreamable as it is.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
@@ -107,6 +115,7 @@ cargo test  -p solidcraft-ui-egui --lib flat_export_status brand   # E7, E8 (the
 cargo test  -p solidcraft-ui-text --test product_name   # E8 named (own process)
 cargo test  -p solidcraft-engine --test user_dir        # E5
 cargo test  -p solidcraft-engine --test report_issue_refused   # E9 (own process)
+cargo test  -p solidcraft-ui-egui --lib fonts::            # E4, E10
 cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
