@@ -100,6 +100,14 @@ Edits to existing upstream files (design §1.1, the whole list):
   read (skrifa: OS/2's with USE_TYPO_METRICS, else hhea's); a face without one (Noto Sans CJK,
   Microsoft YaHei) is unchanged. Tests: `fonts::tests::a_face_is_moved_down_by_half_the_line_gap_egui_reads`,
   `fonts::tests::chinese_with_a_line_gap_sits_in_the_middle_of_its_row`. Upstreamable as it is.
+- E11 (Export where a host runs the editor): `crates/ui-egui/src/toolbar.rs` `import_export` /
+  `embedded_export`: with `embed_editor` on there is no application bar, so no File menu; the
+  Insert tab's Files panel then shows Export… (`file.export`, started as from command search: E6's
+  save ask with every format it writes, which the render server sends as `ask_save`) after the
+  inserts it shows as buttons, and its heading reads Import/Export (`ui.ribbon_import_export`,
+  `assets/locales/pending/embedded-import-export.json`); `workspace.rs` `RIBBON_LABELS` gives the
+  button "Export…" (the catalogue's `ui.export_ellipsis_keymap`, 导出…). Upstream's own app is
+  unchanged. Test: `toolbar::embedded_export_tests`.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
@@ -122,6 +130,7 @@ cargo test  -p solidcraft-ui-text --test product_name   # E8 named (own process)
 cargo test  -p solidcraft-engine --test user_dir        # E5
 cargo test  -p solidcraft-engine --test report_issue_refused   # E9 (own process)
 cargo test  -p solidcraft-ui-egui --lib fonts::            # E4, E10
+cargo test  -p solidcraft-ui-egui --lib embedded_export         # E11
 cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
@@ -222,17 +231,14 @@ Chinese text over leg A: `--case rename --lang zh` selects the first body's row,
 render server sent. The host's save places and the product's name (E7, E8):
 
 ```sh
-node spike/leg-a.mjs --bin $BIN --open fan.sc --lang zh --case export,brand --answer-dir $PWD/staging --out $PWD/probe
+node spike/leg-a.mjs --bin $BIN --open fan.sc --lang zh --case export,ribbonexport,refusals --answer-dir $PWD/staging --out $PWD/probe
 ```
 
 Pass: `export.saves[0]` has `ok: true` and `bytes` > 0 (the file is where the answer said), and
-`export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `brand.search` lists no
-command for SolidCraft's own report, help, update or community entries (the screenshots
-`probe/brand-search-*.png` show what the search offers), `brand.help.*.shown` is empty for report,
-docs, updates and crashes, `brand.reportIssue` is a refusal ("这里不能发送问题报告"), `brand.search.助手`
-offers no `ui.assistant`, and `brand.assistant` (the command and `ui.agent_chat {connect}`) are refusals
-("这里不提供助手，请用对话里的助手"). The About
-window is not drawn in embed mode at all (Help lives in the application bar).
+`export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `ribbonExport.save`
+(Insert › Import/Export › Export… clicked) has `ok: true`, `bytes` > 0 and `exts` = E6's list;
+`brand.reportIssue` is a refusal ("这里不能发送问题报告") and `brand.assistant` (the command and
+`ui.agent_chat {connect}`) are refusals ("这里不提供助手，请用对话里的助手").
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
 cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need

@@ -10,9 +10,10 @@
 //
 // Cases beyond M2/M3: rename (select the first body's browser row, F2, 测试 composed by IME, Enter: the body is renamed);
 // export (command search, 导出 composed by IME, Enter: the save ask, the file written where it was answered, and no
-// status line or message naming that place; needs --answer-dir and --out); brand (command search for upstream's name
-// and its help, report and update entries, the About window, and diagnostics.report_issue over the control channel, which
-// must refuse: what each shows, as handles and screenshots in --out).
+// status line or message naming that place; needs --answer-dir and --out); ribbonexport (Insert › Import/Export ›
+// Export… clicked on the ribbon: the save ask offers every export format and the file lands where it was answered; needs
+// --answer-dir); refusals, also `brand` (diagnostics.report_issue, ui.assistant and ui.agent_chat over the control
+// channel, which must refuse). What the UI shows is checked by the brand scan (tests/brand_scan.rs), not here.
 //
 // M3 (click, typing): each measured input's latency is input sent → first frame whose inputSeq ≥ its seq, split into the
 // server's own stages of that frame (pass, paint, readback, diff, encode) and the rest (waiting for the pass to start —
@@ -172,7 +173,7 @@ function onMessage(h, payload) {
         fs.mkdirSync(dir, { recursive: true })
         const place = path.join(dir, name)
         marks.saves ??= []
-        marks.saves.push({ ask: h.ask, name: h.name, exts: h.exts, place })
+        marks.saves.push({ ask: h.ask, name: h.name, exts: h.exts, place, askedAt: now() })
         notes.push(`ask_save ${JSON.stringify(h)}: answered ${place}`)
         return send({ k: 'answer', ask: h.ask, path: place })
       }
@@ -351,24 +352,22 @@ async function runOne(name) {
     const messages = (await control('ui.messages')).result?.messages ?? []
     if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'export-after.png') })
     marks.export = { searchRows: rows.slice(0, 8), saves: marks.saves ?? [], status, statusNamesPlace: named(status?.text ?? ''), messagesNamingPlace: messages.filter((m) => named(m.text)), lastMessages: messages.slice(-3) }
-  } else if (name === 'brand') {
-    const queries = ['SolidCraft', 'solidcraft', '关于', '帮助', '报告', '问题', '更新', 'Discord', 'Ko-fi', '文档', '设置', '主题', '助手', 'AI', '插件', 'About', 'Report', 'Help']
-    marks.brand = { search: {} }
-    for (const [i, text] of queries.entries()) {
-      await control('ui.palette', { text })
-      await sleep(700)
-      marks.brand.search[text] = ((await control('ui.handles', { prefix: 'search:command:' })).result ?? []).map((r) => r.name.replace('search:command:', ''))
-      if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, `brand-search-${i}.png`) })
-      await control('ui.palette', { open: false })
-      await sleep(200)
-    }
-    marks.brand.help = {}
-    for (const item of ['report', 'docs', 'updates', 'crashes', 'about']) {
-      const r = await control('ui.help', { item })
-      await sleep(700)
-      const shown = ((await control('ui.handles', { prefix: '' })).result ?? []).map((x) => x.name).filter((n) => /^(report|issue|crash|update|about)/.test(n))
-      marks.brand.help[item] = { ok: r.ok, error: r.error ?? null, shown }
-    }
+  } else if (name === 'ribbonexport') {
+    // Insert tab, then Export… in its Import/Export panel: the host's save ask, answered with a staging place.
+    const tab = await handle('tab:INSERT', 'tab:')
+    await tap(tab.x, tab.y)
+    await sleep(600)
+    const buttons = ((await control('ui.handles', { prefix: 'toolbar:' })).result ?? []).map((r) => r.name)
+    const b = await handle('toolbar:file.export', 'toolbar:file.export')
+    const from = marks.saves?.length ?? 0
+    const t = now()
+    await tap(b.x, b.y)
+    for (let i = 0; i < 100 && !marks.saves?.slice(from).some((x) => x.ok !== undefined); i++) await sleep(100)
+    const save = marks.saves?.[from] ?? null
+    if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'ribbon-export-after.png') })
+    marks.ribbonExport = { buttons: buttons.filter((n) => /file\.|insert/.test(n)), save, askMs: save ? r1(save.askedAt - t) : null }
+  } else if (name === 'brand' || name === 'refusals') {
+    marks.brand = {}
     // The model's way in: the command itself over the control channel must refuse.
     const asked = await control('engine.execute', { command: 'diagnostics.report_issue', params: { title: 'probe' } })
     marks.brand.reportIssue = { ok: asked.ok, error: asked.error ?? null }
@@ -376,8 +375,6 @@ async function runOne(name) {
     const assistant = await control('engine.execute', { command: 'ui.assistant', params: {} })
     const agent = await control('ui.agent_chat', { connect: true })
     marks.brand.assistant = { ok: assistant.ok, error: assistant.error ?? null, agentChat: { ok: agent.ok, error: agent.error ?? null } }
-    if (opt.out) await control('ui.screenshot', { path: path.resolve(opt.out, 'brand-about.png') })
-    marks.brand.aboutHandles = ((await control('ui.handles', { prefix: 'about:' })).result ?? []).map((r) => r.name)
     await escape()
   } else if (name === 'idle') {
     await sleep(2000)
@@ -479,6 +476,7 @@ function summary(code) {
     edit: marks.edit,
     rename: marks.rename,
     export: marks.export,
+    ribbonExport: marks.ribbonExport,
     brand: marks.brand,
     idleFrames: marks.idleFrames,
     notes,
