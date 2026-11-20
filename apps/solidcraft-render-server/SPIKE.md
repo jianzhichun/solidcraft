@@ -26,6 +26,7 @@ compile breaks the first build was expected to hit.
 | `spike/leg-a.mjs` | Node harness that plays the host on leg A (M2 over the wire, M3 server+transport latency) |
 | `spike/ctl.mjs` | one control-channel request from a shell |
 | `spike/mem.sh` | memory per scenario on Linux (M1 run + leg-A orbit, dpr 1 and 2; see "Memory") |
+| `spike/plugins-dir.mjs` | which plugins folder the sessions use: a plugin planted in `--config-dir DIR/plugins` and a decoy in the desktop app's, `plugin.list` with and without `--config-dir` (Linux, fresh `HOME`) |
 | `spike/userdirs.sh` | what one session writes under the user's own folders (Linux, fresh `HOME`; see "Behaviour to know while measuring") |
 | `spike/m2-orbit.json` | offline M2 script: right-drag 200 px in the pane centre (default "Fusion" navigation: right drag orbits, `crates/ui-egui/src/prefs.rs:120-129`) |
 
@@ -48,7 +49,11 @@ Edits to existing upstream files (design §1.1, the whole list):
   being applied). These files are tens of MB on macOS and Windows. Upstreamable as it is.
 - E5 (per-user folders, `--config-dir`): `crates/engine/src/recovery.rs` `set_user_dir` (a
   process-wide folder that `default_dir`, `data_dir` and `cache_dir` answer with, so crash reports
-  follow) and `crates/engine/tests/user_dir.rs` (its own test binary). Upstreamable as it is.
+  follow) and `crates/engine/tests/user_dir.rs` (its own test binary). Upstreamable as it is. The
+  plugins folder follows too (v0.45.0's `plugin.install` and importer plugins): the render server
+  configures no process plugins folder (`plugin::configure_process_plugins`, the CLI's
+  `--plugins-dir`), so its sessions use `recovery::data_dir()/plugins`, which is `DIR/plugins`;
+  without `--config-dir`, the desktop app's own. Probe: `spike/plugins-dir.mjs`.
 - E6 (the UI's language): `crates/ui-egui/src/i18n.rs` `tr_engine_error` (a command refused in its
   context, a missing parameter), `dialogs.rs` (`shown_error` through it, Create Issue… translated,
   no Create Issue for the host's read-only refusal: that check uses E2), `toolbar.rs` (Export itself
