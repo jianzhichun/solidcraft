@@ -113,6 +113,10 @@ Edits to existing upstream files (design §1.1, the whole list):
   unchanged. Test: `toolbar::embedded_export_tests`.
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
+- `THIRD-PARTY-LICENSES.txt` regenerated with upstream's own `cargo xtask licences` when upstream's
+  lags its `Cargo.lock` (v0.45.0 listed wasmtime 48.0.8, cranelift 0.135.8 and pulley 48.0.8; the
+  release commit locked 48.0.9 / 0.135.9): the release workflow ships it only if it lists every
+  crate built into this program. `cargo xtask licences --check` says when it is out of date.
 
 ## The brand scan (every upstream tag)
 
