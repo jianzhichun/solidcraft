@@ -7,24 +7,21 @@
 use std::cell::RefCell;
 
 thread_local! {
-    /// Commands the host does not offer in this UI, and why ([`refuse_commands`]). Per thread:
-    /// the UI and its commands run on one.
-    static REFUSED: RefCell<(Vec<String>, String)> = const { RefCell::new((Vec::new(), String::new())) };
+    /// Commands the host does not offer in this UI, each with why ([`refuse_commands`]). Per
+    /// thread: the UI and its commands run on one.
+    static REFUSED: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Refuse the commands `ids` in the UI on this thread, with `reason` (the host's words): they
+/// Refuse these commands in the UI on this thread, each `(id, reason)` with the host's words: they
 /// are refused when run or started, have no key and are not offered by command search; for
 /// `ui.assistant`, the Assistant is not shown and starts no agent. An empty list refuses nothing.
-pub fn refuse_commands(ids: &[&str], reason: &str) {
-    REFUSED.set((ids.iter().map(|id| id.to_string()).collect(), reason.to_string()));
+pub fn refuse_commands(refused: &[(&str, &str)]) {
+    REFUSED.set(refused.iter().map(|(id, why)| (id.to_string(), why.to_string())).collect());
 }
 
 /// Why the host refuses `id` here; `None` when it does not.
 pub fn refused(id: &str) -> Option<String> {
-    REFUSED.with(|r| {
-        let r = r.borrow();
-        r.0.iter().any(|refused| refused == id).then(|| r.1.clone())
-    })
+    REFUSED.with(|r| r.borrow().iter().find(|(refused, _)| refused == id).map(|(_, why)| why.clone()))
 }
 
 /// The host's refusal of `id` as a command's error ("`id` is not available right now: why"),
@@ -50,9 +47,10 @@ pub fn leads_to_solidcraft(id: &str) -> bool {
 }
 
 /// A command for SolidCraft's own issue tracker or crash reports (Report an Issue, its status,
-/// Crash Reports): command search does not offer it under a host's name.
+/// Crash Reports, the Crash Test that proves they work): command search does not offer it under a
+/// host's name.
 pub fn hides_command(id: &str) -> bool {
-    refused(id).is_some() || (hosted() && (id.starts_with("diagnostics.report_issue") || id.starts_with("diagnostics.crash_report")))
+    refused(id).is_some() || (hosted() && (id.starts_with("diagnostics.report_issue") || id.starts_with("diagnostics.crash")))
 }
 
 #[cfg(test)]
@@ -74,7 +72,7 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         let offered = |app: &crate::SolveApp| crate::shortcut_box::search(app, "assistant").iter().any(|row| row.0 == "ui.assistant");
         assert!(offered(&h.app) && crate::agent_chat::shown(&h.app));
-        super::refuse_commands(&["ui.assistant"], "这里不提供助手");
+        super::refuse_commands(&[("ui.assistant", "这里不提供助手")]);
         assert!(!offered(&h.app) && !crate::agent_chat::shown(&h.app));
         assert!(crate::keymap::keys(&h.app, "ui.assistant").is_empty(), "no key runs it");
         let run = h.app.run("ui.assistant", serde_json::json!({})).unwrap_err();
@@ -84,7 +82,7 @@ mod tests {
         let ctx = h.ctx.clone();
         let control = crate::agent_chat::control(&mut h.app, &ctx, &serde_json::json!({"connect": true})).unwrap_err();
         assert!(control.contains("这里不提供助手"), "{control}");
-        super::refuse_commands(&[], "");
+        super::refuse_commands(&[]);
         assert!(offered(&h.app));
     }
 }

@@ -5,7 +5,8 @@
 //! SPIKE.md.
 //!
 //! Layers: `domain` (rules, no I/O), `adapters` (GPU, sockets, encoders, clipboard), `app` (the
-//! UI host and the two modes), and this composition root.
+//! UI host and the two modes), and this composition root; the host's branding and refusals are
+//! the library's `host` (shared with the brand scan).
 
 mod adapters;
 mod app;
@@ -18,20 +19,9 @@ use app::ui_host::UiOptions;
 use cli::{Mode, Parsed};
 use domain::geometry::FrameSize;
 
-/// The product this editor is part of: the UI's messages name it where they name SolidCraft, and
-/// SolidCraft's own report, update and community entries are left out
-/// (`solidcraft_ui_egui::brand`).
-const PRODUCT: &str = "SolidZ";
-
-/// Why `diagnostics.report_issue` refuses here (shown as "<command>当前不可用：<this>").
-const REPORTS_REFUSED: &str = "这里不能发送问题报告";
-
 fn main() {
-    // Before any message is read.
-    solidcraft_ui_text::set_product_name(PRODUCT);
-    // SolidCraft's own problem reports (system info, the log, a screenshot to its ticket site) never
-    // leave from here, whoever asks: the user's UI or the model over the control channel.
-    solidcraft_engine::report_issue::refuse(Some(REPORTS_REFUSED));
+    // Before any message is read: SolidZ, and no SolidCraft problem report leaves from here.
+    solidcraft_render_server::host::name_product();
     adapters::logging::install();
     let options = match cli::parse(std::env::args().skip(1)) {
         Ok(Parsed::Run(o)) => *o,

@@ -18,6 +18,8 @@ compile breaks the first build was expected to hit.
 | Path | What |
 |---|---|
 | `src/main.rs`, `src/cli.rs` | composition root, flags |
+| `src/lib.rs`, `src/host.rs` | the host's editor without GPU or I/O: the product's name, the refusals and their reasons, `embed_editor`; shared by the binary and the brand scan |
+| `tests/brand_scan.rs` | the brand scan (see "The brand scan") |
 | `src/domain/` | no I/O, no GPU, unit-tested: `wire` (messages), `envelope` (framing), `input` (wire event → `egui::Event`, IME included), `geometry` (CSS px → device px, 4096 cap), `damage` (64² tiles → rectangles), `codec` (raw / JPEG stripes / PNG), `pacing` (credits, 60 passes/s, on demand), `samples` (scene MSAA by dpr), `memory` (device memory by label) |
 | `src/adapters/` | `gpu` (headless device + `RenderState`, what it holds by label), `painter` (one frame into the offscreen texture, egui-wgpu's own call order), `readback`, `pictures` (the model's pictures: small ones on the CPU, larger ones on a picture renderer made on demand and dropped when idle), `encode` (JPEG/PNG with `image`, parallel with rayon), `link` (leg A: reader/writer threads), `control` (upstream's control server, no token or discovery files), `clipboard` (arboard), `logging` |
 | `src/app/` | `ui_host` (SolveApp assembly, one pass, paint, screenshots), `frames` (readback → diff → encode against credits, idle refinement), `output` (cursor/IME/copy), `services` (pickers → `ask_save`/`ask_open`), `policy` (read-only backstop), `stream` (the leg-A loop), `snapshot` (M1, offline `--script`) |
@@ -69,8 +71,8 @@ Edits to existing upstream files (design §1.1, the whole list):
   `lib.rs`): under a host's name SolidCraft's own ways out are not offered — `help.rs` (Help items
   and links that lead to SolidCraft: documentation, release notes, updates, Report an Issue…, Crash
   Reports…, Connect AI assistants…, the command-line install, Ko-fi/Discord; the About window's
-  link buttons), `shortcut_box.rs` (command search leaves out Report an Issue, its status and the
-  crash-report commands), `dialogs.rs` (Create Issue…, which replaces the read-only-only rule of E6
+  link buttons), `shortcut_box.rs` (command search leaves out Report an Issue, its status, the
+  crash-report commands and the Crash Test, `diagnostics.crash*`), `dialogs.rs` (Create Issue…, which replaces the read-only-only rule of E6
   for a host), `crash_ui.rs` (a crash's report button); `i18n.rs` `tr_diagnostic` (engine messages on
   the status line and in dialogs), `edit_clipboard.rs` `leave_text` (the text copied with design
   items), `keymap.rs` (the exported shortcuts file's name, the shortcut editor's message), `prefs.rs` (a
@@ -78,9 +80,10 @@ Edits to existing upstream files (design §1.1, the whole list):
   render server names SolidZ before the first message is read (`main.rs`). Under that name
   `issue_report.rs` drafts no report whatever path asks (`begin`, `begin_crash`), `viewport.rs`
   offers no Report… on an error toast and `tickets/agent.rs` takes no agent's report. Commands a
-  host refuses (`brand::refuse_commands`, per UI thread, with the host's reason): refused when run
-  (`lib.rs` `run`, the control channel's way in too) or started (`start`), no key (`keymap.rs`),
-  not in command search; the render server refuses `ui.assistant` (`app/ui_host.rs`), so upstream's
+  host refuses (`brand::refuse_commands`, per UI thread, each with the host's reason): refused when
+  run (`lib.rs` `run`, the control channel's way in too) or started (`start`), no key (`keymap.rs`),
+  not in command search; the render server (`src/host.rs`) refuses `file.open_in_easyprint` (an
+  upload to an outside website, around the host's exports) and `ui.assistant`, so upstream's
   Assistant is not shown (`agent_chat/mod.rs` `shown`: no panel, button or panel restored from a
   layout), starts no agent process (`connect`) and its control (`ui.agent_chat`) refuses. Test:
   `brand.rs` `a_refused_assistant_is_refused_and_not_offered`. Upstreamable
@@ -111,6 +114,34 @@ Edits to existing upstream files (design §1.1, the whole list):
 - The workspace already takes `apps/*` (`Cargo.toml:3`); `Cargo.lock` gains the package on the first
   build (not edited by hand).
 
+## The brand scan (every upstream tag)
+
+`tests/brand_scan.rs` (its own process) applies what the render server applies (`src/host.rs`:
+SolidZ named, SolidCraft's problem reports and Assistant refused, `embed_editor`) to upstream's
+headless app (`solidcraft_ui_egui::scenario::Harness`, a box in the design) and walks what a user
+can reach, in Chinese and English: every ribbon tab, every button's tooltip and every panel's
+drop-down; every clickable widget of the accessibility tree and, one level down, every widget its
+click showed (menus, dialogs and their buttons); right-click menus on the model, empty space, the
+browser's rows and the ribbon; command search (queries typed into the ribbon's box, and every
+command it offers, as data); every `ui.*` command started; an error toast and a plain one. It reads
+every painted text (tooltips and toasts included), every accessible label, every URL a click asked
+to open and every handle name, and fails on SolidCraft's name or a link out of the product
+(`BRAND`), one of SolidCraft's own ways out by its words (`ENTRIES`: tracker, crash reports,
+updates, documentation, community, Assistant, in English and Chinese) or by its id
+(`ENTRY_IDS`), any URL opened, and a key left on a refused command — unless the exact text is
+on the reviewed `ALLOW` list with its reason.
+
+```sh
+cargo test -p solidcraft-render-server --test brand_scan -- --nocapture       # pass/fail and counts
+BRAND_SCAN_OUT=$PWD/brand cargo test -p solidcraft-render-server --test brand_scan -- --nocapture
+# brand/brand-scan-{zh,en}.txt: the findings, URLs, ids and every text shown with where it was reached
+```
+
+On a new upstream tag: run it, fix each finding in E8's hooks (`crates/ui-egui/src/brand.rs` and
+its callers) or, when the text is fine (a file format's id, a licence's attribution), add the exact
+text to `ALLOW` with the reason; read the new entries of the report's id list for a way out the
+word lists do not know yet, and add the word.
+
 ## Build (every host)
 
 The toolchain comes from `rust-toolchain.toml` (1.99.1). From the fork checkout on branch
@@ -131,6 +162,7 @@ cargo test  -p solidcraft-engine --test user_dir        # E5
 cargo test  -p solidcraft-engine --test report_issue_refused   # E9 (own process)
 cargo test  -p solidcraft-ui-egui --lib fonts::            # E4, E10
 cargo test  -p solidcraft-ui-egui --lib embedded_export         # E11
+cargo test  -p solidcraft-render-server --test brand_scan       # the brand scan (own process)
 cargo xtask layers                                      # E3: the new app is registered
 # E1 left the desktop app as it was (needs the desktop's system libraries; Mac or Windows host):
 cargo test  -p solidcraft --bin solidcraft control_server
@@ -238,7 +270,8 @@ Pass: `export.saves[0]` has `ok: true` and `bytes` > 0 (the file is where the an
 `export.statusNamesPlace` is false and `export.messagesNamingPlace` empty; `ribbonExport.save`
 (Insert › Import/Export › Export… clicked) has `ok: true`, `bytes` > 0 and `exts` = E6's list;
 `brand.reportIssue` is a refusal ("这里不能发送问题报告") and `brand.assistant` (the command and
-`ui.agent_chat {connect}`) are refusals ("这里不提供助手，请用对话里的助手").
+`ui.agent_chat {connect}`) are refusals ("这里不提供助手，请用对话里的助手"). What the UI shows is the
+brand scan's (above), not this probe's.
 
 The other M2 cases of design §5 (ribbon tool + Enter, typing a dimension, Chinese IME, clipboard,
 cursor over a splitter, one Session with the MCP bridge, read-only, trial export, UI save) need

@@ -16,11 +16,6 @@ use crate::adapters::pictures::Pictures;
 use crate::adapters::readback::Readback;
 use crate::domain::geometry::FrameSize;
 
-/// Why upstream's Assistant is refused here (shown as "<command>当前不可用：<this>"): the host's chat
-/// is the assistant, and an agent started from this UI would write and export around the host
-/// (no `ask_save`, so no trial mark or read-only check).
-const ASSISTANT_REFUSED: &str = "这里不提供助手，请用对话里的助手";
-
 /// What the host chose for the UI (flags).
 #[derive(Clone, Debug)]
 pub struct UiOptions {
@@ -71,7 +66,7 @@ impl UiHost {
         solidcraft_ui_egui::workspace::install_tabs();
         solidcraft_ui_egui::navigation_slots::install();
         // On this (the UI's) thread: no Assistant panel, key, search row or agent process.
-        solidcraft_ui_egui::brand::refuse_commands(&["ui.assistant"], ASSISTANT_REFUSED);
+        solidcraft_render_server::host::refuse_on_this_thread();
         // Detached panels become in-window windows: there is no OS to give them windows
         // (`crates/egui-0.37.0/src/context.rs:4542`; the default, said out loud).
         ctx.set_embed_viewports(true);
@@ -80,9 +75,9 @@ impl UiHost {
         solidcraft_ui_egui::fonts::load_system_fonts_in_background(&ctx);
         // `crates/ui-egui/src/lib.rs:917`.
         let mut app = SolveApp::new(Session::default(), services);
-        // #8517 (`lib.rs:603-607`, applied in `cad_ui` `:3799-3812`): no app bar, start page,
+        // #8517 (`lib.rs:648-653`, applied in `cad_ui`): no app bar, start page,
         // New/Open/Save/Close; ribbon, browser, timeline and properties stay.
-        app.embed_editor = true;
+        solidcraft_render_server::host::editor(&mut app);
         // Slow edits off the UI thread: the anti-freeze guarantee (`apps/solidcraft/src/main.rs:1325`).
         app.apply_off_thread = Some(solidcraft_ui_egui::dialogs::APPLY_AT_ONCE);
         app.preferences.language = opts.lang.clone();
