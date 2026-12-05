@@ -324,8 +324,7 @@ and that frame's stages plus `rest` (waiting for the pass to start + loopback); 
 same per drag frame (the first frame of each `inputSeq`; later ones with the same `inputSeq` are the
 UI's own repaints, counted as `drag.after`); `idle.slices` gives frames and CPU per 5 s. On a host
 with a CPU quota and no GPU, set `LP_NUM_THREADS` and `RAYON_NUM_THREADS` to the quota: lavapipe
-otherwise starts one thread per host core and the quota throttles the whole process (beihang01,
-6 of 20 cores: R2 orbit 133 → 44 ms p50, 7 → 26 frames/s).
+otherwise starts one thread per host core and the quota throttles the whole process (a 6-CPU build VM: R2 orbit 133 → 44 ms p50, 7 → 26 frames/s).
 
 Read from the summary: `drag.latencyMs` p50/p95 (input sent → first frame carrying that
 `inputSeq` received), `drag.fps`, `stageMsP50`, `bytes`, `startupMs.firstFrame` (cold start),
