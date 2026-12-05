@@ -289,7 +289,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                                         match action {
                                             ui_kit::ReportCardAction::Delete => delete = Some(Some(r.id.clone())),
                                             ui_kit::ReportCardAction::CopyPath => ctx.copy_text(r.path.clone()),
-                                            ui_kit::ReportCardAction::Report => report = Some(r.id.clone()),
+                                            ui_kit::ReportCardAction::Report if crate::brand::own_report_flow() => report = Some(r.id.clone()),
+                                            ui_kit::ReportCardAction::Report => {}
                                         }
                                     }
                                 },

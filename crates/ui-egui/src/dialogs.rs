@@ -17,6 +17,7 @@ use solidcraft_engine::doc::{
 use solidcraft_engine::geom::Aabb3;
 
 use crate::SolveApp;
+use crate::ui_kit::BackingTooltipExt as _;
 use crate::selection::{
     self, AXES, AXIS_PICKS, Accept, BODIES, CURVES, EDGES, FACES, PLANAR_FACES, PLANES, PROFILES, SelInput, SelectionExt as _, point_value as pt,
     polyline_mid,
@@ -5695,7 +5696,20 @@ fn missing_pick(error: &str) -> bool {
 /// report (#10181): the command is not available here, the pick is in the sketch already, or
 /// Frame Member took back a pick that would make it fail.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
-    already_linked(error) || command_disabled(app, d, error) || crate::dialogs_frame::refused_pick(error)
+    already_linked(error) || command_disabled(app, d, error) || crate::dialogs_frame::refused_pick(error) || held_read_only(error)
+}
+
+/// The embedding host's read-only refusal ([`solidcraft_engine::read_only`], an expired licence)
+/// of any command the dialog ran (its own, or one its options or edits run): the host's reason,
+/// nothing to report.
+fn held_read_only(error: &str) -> bool {
+    solidcraft_engine::read_only::reason().is_some_and(|why| refused_for(error, &why))
+}
+
+/// `error` is a command's refusal in this context (`EngineError::Disabled`) for `why`.
+fn refused_for(error: &str, why: &str) -> bool {
+    let id = error.strip_prefix('`').and_then(|rest| rest.split_once('`')).map(|(id, _)| id);
+    id.is_some_and(|id| error == solidcraft_engine::EngineError::Disabled(id.to_string(), why.to_string()).to_string())
 }
 
 /// Project's or Intersect's refusal of a pick the sketch already holds ("already intersected into
@@ -5850,53 +5864,68 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                 let world = crate::open_meshing::session_world(&app.session);
                 crate::refused_part::needs_repair_among(&app.session.model, &world, names.iter().map(String::as_str))
             });
-            let detail = shown_error(&error);
-            let fit = match &plain {
-                Some(FilletRefusal::FitSize { size_mm }) => Some(crate::length_input::shown(&app.session.doc, *size_mm)),
-                _ => None,
-            };
-            let msg = match &plain {
-                Some(FilletRefusal::Plain(words)) => Some(words.clone()),
-                Some(FilletRefusal::FitSize { .. }) => fit.as_ref().map(|size| tr!("ui.fillet_error_too_large_fit", size = size)),
-                Some(FilletRefusal::InField) => None,
-                None => Some(detail.clone()),
-            };
-            let (mut apply_fit, mut copy, mut repair, mut report) = (false, false, false, false);
-            let mut fields = Vec::new();
-            if let Some(message) = &msg {
-                fields.push(Field::content("error", Content::Error(message)).with_help(&detail));
-            }
-            let fit_label = fit.as_ref().map(|size| tr!("ui.fillet_use_fit_size", size = size));
-            if let Some(label) = fit_label.as_ref().filter(|_| single_radius) {
-                fields.push(
-                    Field::action("use_fit_size", label, true, &mut apply_fit)
-                        .target("dialog:use_fit_size")
-                        .with_help(tr!("ui.fillet_use_fit_size_tip")),
-                );
-            }
-            if plain.is_some() {
-                fields.push(
-                    Field::action("copy_details", tr!("ui.copy_details"), true, &mut copy)
-                        .target("dialog:copy_details")
-                        .with_help(tr!("ui.copy_details_tip")),
-                );
-            }
-            if !matches!(plain, Some(FilletRefusal::InField)) {
-                if repair_operand.is_some() {
-                    let enabled = solidcraft_engine::find_command(crate::refused_part::REPAIR).is_some_and(|c| c.info(&app.session).enabled);
-                    fields.push(Field::action("repair_part", tr!("refused.repair"), enabled, &mut repair).target("dialog:repair_part"));
-                }
-                fields.push(Field::action("issue", "Create Issue…", true, &mut report).target("dialog:create_issue"));
-            }
-            let rect = render_region(ui, fields);
-            if copy {
-                ui.ctx().copy_text(error.clone());
-            }
-            if report {
-                crate::issue_report::begin(app, ctx, Some(d), Some(&error));
-            }
-            let apply_fit = fit.filter(|_| apply_fit);
-            let run_repair = repair_operand.filter(|_| repair);
+            let mut apply_fit: Option<String> = None;
+            let mut run_repair: Option<String> = None;
+            let rect = ui
+                .vertical(|ui| {
+                    match &plain {
+                        Some(FilletRefusal::Plain(plain)) => {
+                            crate::ui_kit::text(ui, plain, crate::ui_kit::Text::Report("error", true)).backing_on_hover_text(shown_error(&error));
+                        }
+                        Some(FilletRefusal::FitSize { size_mm }) => {
+                            let shown = crate::length_input::shown(&app.session.doc, *size_mm);
+                            let msg = tr!("ui.fillet_error_too_large_fit", size = &shown);
+                            crate::ui_kit::text(ui, &msg, crate::ui_kit::Text::Report("error", true)).backing_on_hover_text(shown_error(&error));
+                        }
+                        Some(FilletRefusal::InField) => {}
+                        None => {
+                            crate::ui_kit::text(ui, &shown_error(&error), crate::ui_kit::Text::Report("error", true));
+                        }
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(FilletRefusal::FitSize { size_mm }) = &plain
+                            && single_radius
+                        {
+                            let shown = crate::length_input::shown(&app.session.doc, *size_mm);
+                            let label = tr!("ui.fillet_use_fit_size", size = &shown);
+                            let use_fit = crate::ui_kit::button(ui, &label, crate::ui_kit::Button::Primary);
+                            crate::scenario::publish_handle("dialog:use_fit_size", use_fit.rect.center());
+                            if use_fit.backing_on_hover_text(tr!("ui.fillet_use_fit_size_tip")).clicked() {
+                                apply_fit = Some(shown);
+                            }
+                        }
+                        if plain.is_some() {
+                            let copy = crate::ui_kit::button(ui, tr!("ui.copy_details"), crate::ui_kit::Button::Normal);
+                            crate::scenario::publish_handle("dialog:copy_details", copy.rect.center());
+                            if copy.backing_on_hover_text(tr!("ui.copy_details_tip")).clicked() {
+                                ui.ctx().copy_text(error.clone());
+                            }
+                        }
+                        // A value the field flags is the user's to change, not a failure to report.
+                        if matches!(plain, Some(FilletRefusal::InField)) {
+                            return;
+                        }
+                        if let Some(body_name) = &repair_operand {
+                            let ready = solidcraft_engine::find_command(crate::refused_part::REPAIR).map(|c| c.info(&app.session));
+                            let enabled = ready.as_ref().is_some_and(|i| i.enabled);
+                            let repair = crate::ui_kit::button(ui, tr!("refused.repair"), crate::ui_kit::Button::Enabled(enabled));
+                            crate::scenario::publish_handle("dialog:repair_part", repair.rect.center());
+                            if repair.clicked() {
+                                run_repair = Some(body_name.clone());
+                            }
+                        }
+                        // A host product takes reports its own way (`brand`).
+                        if crate::brand::own_report_flow() {
+                            let response = crate::ui_kit::button(ui, solidcraft_ui_text::tr_label("Create Issue…"), crate::ui_kit::Button::Normal);
+                            crate::scenario::publish_handle("dialog:create_issue", response.rect.center());
+                            if response.clicked() {
+                                crate::issue_report::begin(app, ctx, Some(d), Some(&error));
+                            }
+                        }
+                    });
+                })
+                .response
+                .rect;
             if let Some(body_name) = run_repair {
                 crate::refused_part::repair(app, &body_name);
                 return;
@@ -6001,7 +6030,7 @@ fn reveal_refusal(on_ok: bool, typing: bool, shown: Option<&str>, error: &str) -
 /// message is in the catalogs.
 fn shown_error(error: &str) -> String {
     let msg = error.strip_prefix("invalid parameters for `").and_then(|rest| rest.split_once("`: ")).map_or(error, |(_, msg)| msg);
-    crate::i18n::tr_diagnostic(solidcraft_ui_text::tr_label(msg))
+    crate::i18n::tr_diagnostic(&crate::i18n::tr_engine_error(solidcraft_ui_text::tr_label(msg)))
 }
 
 /// Find the Boundary Fill cells again when the tool bodies changed (keeping the choices of
@@ -15342,6 +15371,23 @@ mod right_click_tests {
         right_click(&mut h, json!({"world": [25, 15, 20]}));
         assert!(h.app.viewport.context_menu.is_some());
         assert!(hint(&h).is_none());
+    }
+}
+
+#[cfg(test)]
+mod held_read_only_tests {
+    use super::refused_for;
+
+    /// The host's read-only refusal of whichever command a dialog ran offers nothing to report;
+    /// a refusal for another reason, or another error naming the reason, is not taken for it.
+    #[test]
+    fn only_the_hosts_reason_is_taken_for_its_refusal() {
+        let why = "试用已结束";
+        assert!(refused_for("`solid.box` is not available right now: 试用已结束", why));
+        assert!(refused_for("`sketch.trim` is not available right now: 试用已结束", why));
+        assert!(!refused_for("`sketch.project` is not available right now: no sketch is being edited", why));
+        assert!(!refused_for("`solid.box` failed: 试用已结束", why));
+        assert!(!refused_for("试用已结束", why));
     }
 }
 

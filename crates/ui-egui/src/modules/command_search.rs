@@ -117,7 +117,7 @@ fn ranked(app: &SolveApp, q: &str) -> Vec<(CatalogCommand, SearchMatch)> {
         _ => crate::shortcut_box::hidden_now(app),
     };
     let include = |c: &solidcraft_engine::CommandSpec| {
-        !crate::workspace::AGENT_ONLY.contains(&c.id) && available_in_workspace(app, c.id) && (c.id == q || !hidden.contains(c.id))
+        !crate::workspace::AGENT_ONLY.contains(&c.id) && !crate::brand::hides_command(c.id) && available_in_workspace(app, c.id) && (c.id == q || !hidden.contains(c.id))
     };
     let mut v: Vec<_> = CatalogCommand::matching(app, include)
         .filter_map(|command| {

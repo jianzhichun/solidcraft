@@ -298,6 +298,7 @@ fn closest(query: &str) -> Option<&'static str> {
     };
     command_specs()
         .into_iter()
+        .filter(|c| !crate::brand::hides_command(c.id))
         .map(|c| {
             let label = solidcraft_ui_text::tr_command(c.id, c.label);
             (edit_distance(&q, label), label)

@@ -144,6 +144,30 @@ fn table_fingerprint(table: &[u8]) -> u32 {
     u32_at(table, 4).unwrap_or(0)
 }
 
+/// `table` with each text passed through `f`: the same messages, places and fingerprint (a host
+/// that names another product rewrites the texts once, when the table is inflated). `None` when it
+/// is not a table or a size does not fit.
+pub(crate) fn map_texts(table: &[u8], f: impl Fn(&str) -> String) -> Option<Vec<u8>> {
+    let count = u32_at(table, 0)? as usize;
+    let has = table.get(8..8 + count.div_ceil(8))?;
+    let offsets = 8 + has.len();
+    let texts = table.get(offsets + (count + 1).checked_mul(4)?..)?;
+    let mut new_offsets = Vec::with_capacity((count + 1) * 4);
+    let mut body = Vec::with_capacity(texts.len());
+    for place in 0..count {
+        new_offsets.extend_from_slice(&u32::try_from(body.len()).ok()?.to_le_bytes());
+        let from = u32_at(table, offsets + place * 4)? as usize;
+        let to = u32_at(table, offsets + place * 4 + 4)? as usize;
+        body.extend_from_slice(f(std::str::from_utf8(texts.get(from..to)?).ok()?).as_bytes());
+    }
+    new_offsets.extend_from_slice(&u32::try_from(body.len()).ok()?.to_le_bytes());
+    let mut out = Vec::with_capacity(offsets + new_offsets.len() + body.len());
+    out.extend_from_slice(table.get(..offsets)?);
+    out.extend_from_slice(&new_offsets);
+    out.extend_from_slice(&body);
+    Some(out)
+}
+
 /// The text of `msg` in `table`, or `None` when the catalog lacks it, the table was made for
 /// another list of ids, or it is not a table.
 pub(crate) fn lookup(table: &'static [u8], msg: Msg) -> Option<&'static str> {
@@ -166,6 +190,24 @@ pub(crate) fn lookup(table: &'static [u8], msg: Msg) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mapped_texts_keep_their_places_and_fingerprint() {
+        let ids = ["a", "b", "c"];
+        let table = encode(&ids, |id| match id {
+            "a" => Some("About SolidCraft"),
+            "c" => Some("x"),
+            _ => None,
+        })
+        .unwrap();
+        let mapped = leak(map_texts(&table, |t| t.replace("SolidCraft", "SolidZ")).unwrap());
+        let fp = fingerprint(ids);
+        let at = |place| Msg { place, ids: fp, id: "" };
+        assert_eq!(lookup(mapped, at(0)), Some("About SolidZ"));
+        assert_eq!(lookup(mapped, at(1)), None);
+        assert_eq!(lookup(mapped, at(2)), Some("x"));
+        assert_eq!(map_texts(b"no", |t| t.to_string()), None);
+    }
 
     fn leak(bytes: Vec<u8>) -> &'static [u8] {
         Box::leak(bytes.into_boxed_slice())

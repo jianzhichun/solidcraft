@@ -97,7 +97,8 @@ pub fn listed(item: &str) -> bool {
 /// Whether a Help menu item can run now: behind an open bug report, the items that open a
 /// window would cover it (#7188). Report an Issue… shows the report.
 pub fn available(app: &SolveApp, item: &str) -> bool {
-    if item == "updates" && crate::update::STORE_BUILD {
+    // A host product offers its own pages, reports and updates (`brand`); the store build has no update page either.
+    if (item == "updates" && crate::update::STORE_BUILD) || (crate::brand::hosted() && crate::brand::leads_to_solidcraft(item)) {
         return false;
     }
     app.issue_report.draft.is_none() || !matches!(item, "about" | "shortcuts" | "messages" | "crashes" | "connect" | "updates")
@@ -295,16 +296,26 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
             ("install_cli", "Install solidcraft-cli command", "settings"),
         ]
         .into_iter()
+        .filter(|(id, ..)| *id != "install_cli" || cfg!(target_os = "macos"))
+        .filter(|(id, ..)| !crate::brand::hosted() || !crate::brand::leads_to_solidcraft(id))
         .filter(|(id, ..)| listed(id))
         {
             items.push(Item::action(id, label, icon).on_if(available(app, id)));
-            if id == "about" && app.header.version == crate::toolbar::VersionPlace::HelpMenu {
+            if id == "about" && app.header.version == crate::toolbar::VersionPlace::HelpMenu && available(app, "version") {
                 let label = tr!("help.version", version = crate::update::current_version());
                 items.push(Item::action("version", &label, "update"));
             }
         }
-        items.push(Item::sep());
-        items.extend(crate::links::LINKS.iter().map(|link| Item::action(link.id, solidcraft_ui_text::tr_by_id(link.menu), link.icon)));
+        // Support and community: SolidCraft's own, not under a host product's name.
+        if !crate::brand::hosted() {
+            items.push(Item::sep());
+        }
+        items.extend(
+            crate::links::LINKS
+                .iter()
+                .filter(|_| !crate::brand::hosted())
+                .map(|link| Item::action(link.id, solidcraft_ui_text::tr_by_id(link.menu), link.icon)),
+        );
         let plugins = crate::plugin_slots::items(app, crate::plugin_slots::Slot::Menu("Help"));
         if !plugins.is_empty() {
             items.push(Item::sep());
@@ -346,7 +357,7 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
             );
             crate::policy::note(app, ui, "about:managed");
             ui.horizontal(|ui| {
-                for link in crate::links::LINKS {
+                for link in crate::links::LINKS.iter().filter(|_| !crate::brand::hosted()) {
                     let button = ui_kit::button(ui, solidcraft_ui_text::tr_by_id(link.label), ui_kit::Button::Normal).backing_on_hover_text(link.url);
                     crate::scenario::publish_target(&format!("about:{}", link.id), button.rect);
                     if button.clicked() {

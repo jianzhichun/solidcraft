@@ -7025,6 +7025,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-render-server"
+version = "0.55.0"
+dependencies = [
+ "arboard",
+ "egui",
+ "egui-wgpu",
+ "image",
+ "log",
+ "pollster 0.4.0",
+ "rayon",
+ "serde",
+ "serde_json",
+ "solidcraft-control",
+ "solidcraft-engine",
+ "solidcraft-look",
+ "solidcraft-ui-egui",
+ "solidcraft-ui-text",
+ "solidcraft-viewport",
+ "solidcraft-viewport-gpu",
+ "wgpu",
+]
+
+[[package]]
 name = "solidcraft-sketch"
 version = "0.59.0"
 dependencies = [

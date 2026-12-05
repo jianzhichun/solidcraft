@@ -7,6 +7,9 @@
 //! `en` and is the fallback for a message a translation lacks. With nothing installed (or no `en`
 //! catalog among them) every id reads as itself, the language is `en` and no other language is
 //! supported.
+//!
+//! A host that carries SolidCraft inside another product names it once with [`set_product_name`]:
+//! every message then says that name where it says SolidCraft, in every language.
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -20,6 +23,46 @@ pub use numbered::{Filled, Msg};
 
 /// A catalog's messages: stable id → text.
 pub type Messages = BTreeMap<String, String>;
+
+/// The product the messages name unless a host names another ([`set_product_name`]).
+pub const PRODUCT_NAME: &str = "SolidCraft";
+
+/// The product a host named, set once before the first message is read.
+static PRODUCT: OnceLock<String> = OnceLock::new();
+
+/// Name the product `name` wherever a message names SolidCraft, in every catalog (its JSON and its
+/// table of numbered texts) and in [`branded`] text. Once per process, before the first message is
+/// read (a catalog read earlier keeps the name it was read with). False when a product was already
+/// named.
+pub fn set_product_name(name: &str) -> bool {
+    PRODUCT.set(name.trim().to_string()).is_ok()
+}
+
+/// The product the messages name: SolidCraft, or the one a host named.
+pub fn product_name() -> &'static str {
+    PRODUCT.get().map_or(PRODUCT_NAME, String::as_str)
+}
+
+/// `text` naming the product as the messages do: SolidCraft replaced by the name a host gave,
+/// unchanged otherwise. For text that is not a catalog message (engine errors, copied text).
+pub fn branded(text: &str) -> Cow<'_, str> {
+    match PRODUCT.get() {
+        Some(name) if name != PRODUCT_NAME && text.contains(PRODUCT_NAME) => Cow::Owned(text.replace(PRODUCT_NAME, name)),
+        _ => Cow::Borrowed(text),
+    }
+}
+
+/// True when a host named another product than SolidCraft.
+fn renamed() -> bool {
+    PRODUCT.get().is_some_and(|name| name != PRODUCT_NAME)
+}
+
+fn parse(catalog: &Catalog) -> Messages {
+    serde_json::from_str(if catalog.source.is_empty() { "{}" } else { catalog.source }).unwrap_or_else(|error| {
+        log::error!("invalid embedded {} message catalog: {error}", catalog.id);
+        Messages::new()
+    })
+}
 
 /// The id of the fallback catalog.
 const ENGLISH_ID: &str = "en";
@@ -110,6 +153,8 @@ pub struct Catalog {
     /// [`Self::packed_table`] inflated, the first time it is read.
     table: OnceLock<Vec<u8>>,
     messages: OnceLock<Messages>,
+    /// The messages as written, when a host named another product ([`set_product_name`]).
+    written: OnceLock<Messages>,
     /// The messages in display order, for a catalog with right-to-left text (see [`bidi`]).
     shown: OnceLock<Option<Messages>>,
     /// English text → the ids with that text, for resolving a source label (see [`Locale::label`]).
@@ -129,6 +174,7 @@ impl Catalog {
             packed_table: &[],
             table: OnceLock::new(),
             messages: OnceLock::new(),
+            written: OnceLock::new(),
             shown: OnceLock::new(),
             label_ids: OnceLock::new(),
             ids: OnceLock::new(),
@@ -150,6 +196,7 @@ impl Catalog {
             packed_table,
             table: OnceLock::new(),
             messages: OnceLock::new(),
+            written: OnceLock::new(),
             shown: OnceLock::new(),
             label_ids: OnceLock::new(),
             ids: OnceLock::new(),
@@ -157,16 +204,18 @@ impl Catalog {
         }
     }
 
-    /// The messages in reading order, as the catalog holds them. An invalid catalog is logged and
-    /// reads as empty.
+    /// The messages in reading order, as the catalog holds them, naming the product a host named
+    /// ([`set_product_name`]). An invalid catalog is logged and reads as empty.
     pub fn messages(&'static self) -> &'static Messages {
-        self.messages.get_or_init(|| match serde_json::from_str(if self.source.is_empty() { "{}" } else { self.source }) {
-            Ok(messages) => messages,
-            Err(error) => {
-                log::error!("invalid embedded {} message catalog: {error}", self.id);
-                Messages::new()
-            }
+        self.messages.get_or_init(|| {
+            let messages = parse(self);
+            if renamed() { messages.into_iter().map(|(id, text)| (id, branded(&text).into_owned())).collect() } else { messages }
         })
+    }
+
+    /// The messages as written: the source labels in code are SolidCraft's own words.
+    fn written(&'static self) -> &'static Messages {
+        if renamed() { self.written.get_or_init(|| parse(self)) } else { self.messages() }
     }
 
     /// The messages as egui must be given them: right-to-left lines in display order, since egui
@@ -219,6 +268,8 @@ impl Catalog {
             }
             let mut table = Vec::new();
             match std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(self.packed_table), &mut table) {
+                // a host's product name in every text, once, as the JSON's messages have it
+                Ok(_) if renamed() => numbered::map_texts(&table, |text| branded(text).into_owned()).unwrap_or(table),
                 Ok(_) => table,
                 Err(error) => {
                     log::error!("invalid packed {} message table: {error}", self.id);
@@ -495,7 +546,8 @@ impl Locale {
     /// own, an id that is no command's and a language without the own entry are translated
     /// as any label is ([`Self::label`]).
     pub fn command<'a>(self, id: &str, label: &'a str) -> &'a str {
-        let english = english().messages();
+        // `label` is the code's own English, SolidCraft's words
+        let english = english().written();
         for key in [format!("cmd.{id}"), format!("cmd.{}", id.replace('.', "_"))] {
             if english.get(&key).is_some_and(|text| text == label) {
                 if let Some(text) = self.own(&key) {
