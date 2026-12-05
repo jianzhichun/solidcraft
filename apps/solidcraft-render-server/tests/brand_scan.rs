@@ -530,6 +530,10 @@ impl Scan {
 /// The host's editor in `lang`, with a body to act on. Save asks are answered in a staging folder
 /// of the walk's own, as the host answers them (the scenario's folder is named after SolidCraft).
 fn fresh(lang: &str) -> Harness {
+    // The host always starts this server with its own `--config-dir` (render-server-process: the
+    // plugin's per-user folder), so upstream's default `~/.local/share/solidcraft` never shows.
+    // The walk starts the same way: a folder of its own, not the default one.
+    let _ = solidcraft_engine::recovery::set_user_dir(std::env::temp_dir().join(format!("sz-brand-scan-data-{}", std::process::id())));
     let mut h = Harness::new();
     host::editor(&mut h.app);
     let staging = std::env::temp_dir().join(format!("sz-brand-scan-{}", std::process::id()));
