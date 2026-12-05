@@ -193,6 +193,19 @@ path = "tests/atomic_commands.rs"
 name = "step_export_regressions"
 path = "tests/step_export_regressions.rs"
 
+
+[[test]]
+name = "read_only"
+path = "tests/read_only.rs"
+
+[[test]]
+name = "user_dir"
+path = "tests/user_dir.rs"
+
+[[test]]
+name = "report_issue_refused"
+path = "tests/report_issue_refused.rs"
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
