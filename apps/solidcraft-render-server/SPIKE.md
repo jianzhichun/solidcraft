@@ -2,7 +2,7 @@
 
 What this is: upstream's editing UI (`SolveApp`, `embed_editor` on) with no window, drawn offscreen
 into a texture, streamed over leg A to the host that started it (PROTOCOL.md). The design and its
-reasons: `dsh-plugin-solidz/docs/stream/design.md` (branch `stream`).
+reasons: the host plugin's `docs/stream/design.md` (branch `stream`).
 
 **State.** First written, uncompiled, from the sources of v0.42.0, egui/eframe/egui-winit/epaint
 0.37.0, wgpu 30.0.1 and the vendored egui-wgpu, with the defining `file:line` next to every
@@ -188,7 +188,7 @@ cargo check -p solidcraft-ui-egui --target wasm32-unknown-unknown   # the cfg ga
 Binary: `target/release/solidcraft-render-server` (`.exe` on Windows). Linux needs no X11/Wayland
 libraries for it (arboard without `wayland-data-control`, no rfd, no winit).
 
-Design for M1/M2: the 0.2.0 acceptance fan, `dsh-plugin-solidz/acceptance/corpus/format-48/fan.sc`
+Design for M1/M2: the 0.2.0 acceptance fan, the host plugin's `acceptance/corpus/format-48/fan.sc`
 (copy it to the host), and the empty design (no `--open`). A `.solidz` file is opened the same way if
 upstream's open accepts it; if not, copy it to `.sc`.
 

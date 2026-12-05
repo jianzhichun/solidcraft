@@ -5,9 +5,9 @@ into an offscreen texture, and streams it to an embedding host. The host sends t
 keyboard and IME input back as UI input. The design file and the exports stay the host's.
 
 This file is the Rust side's copy of the protocol. The embedding host (SolidZ) keeps the same protocol
-as TypeScript types in `dsh-plugin-solidz/src/node/stream/contract.ts`; the two must agree field by
+as TypeScript types in the host plugin's `src/node/stream/contract.ts`; the two must agree field by
 field, and `v` moves with any change an old peer would misread. The design and its reasons are in
-`dsh-plugin-solidz/docs/stream/design.md`.
+the host plugin's `docs/stream/design.md`.
 
 Versions: 1, the first; 2 adds `look` (host → render server), the theme and language changed while
 the UI runs. A host takes `hello.v` 1 or 2, and sends `look` only after a `hello` that says 2: a
