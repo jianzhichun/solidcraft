@@ -82,9 +82,15 @@ impl LossyRegion {
     /// a reason to wait longer: 12-06, a remote page kept its drafted view while one 64×64 corner
     /// repainted ten times a second.
     pub fn add(&mut self, pieces: &[Piece]) -> bool {
-        let before = self.rects.len();
-        self.rects.extend(pieces.iter().filter(|p| p.codec == Codec::Jpeg).map(|p| p.rect));
-        let grew = self.rects.len() > before;
+        let mut grew = false;
+        for r in pieces.iter().filter(|p| p.codec == Codec::Jpeg).map(|p| p.rect) {
+            grew = true;
+            // the same stripes come with every frame while the view moves: kept once
+            if !self.rects.iter().any(|k| contains(k, &r)) {
+                self.rects.retain(|k| !contains(&r, k));
+                self.rects.push(r);
+            }
+        }
         // Bounded: past a few dozen, their union is as good.
         if self.rects.len() > 64 {
             let all = self.rects.iter().skip(1).fold(self.rects[0], |a, r| a.union(r));
@@ -97,13 +103,35 @@ impl LossyRegion {
         self.rects.is_empty()
     }
 
+    /// The region, each pixel once: overlapping rectangles merged into their union (a refinement
+    /// that sent one area once per frame that drew it weighed megabytes, 12-06).
     pub fn take(&mut self) -> Vec<Rect> {
-        std::mem::take(&mut self.rects)
+        let mut rects = std::mem::take(&mut self.rects);
+        let mut i = 0;
+        while i < rects.len() {
+            match (i + 1..rects.len()).find(|&j| overlap(&rects[i], &rects[j])) {
+                Some(j) => {
+                    let other = rects.swap_remove(j);
+                    rects[i] = rects[i].union(&other);
+                    i = 0;
+                }
+                None => i += 1,
+            }
+        }
+        rects
     }
 
     pub fn clear(&mut self) {
         self.rects.clear();
     }
+}
+
+fn contains(outer: &Rect, inner: &Rect) -> bool {
+    inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
+}
+
+fn overlap(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
 #[cfg(test)]
@@ -145,5 +173,30 @@ mod tests {
         assert!(!lossy.add(&plan(&[Rect { x: 0, y: 0, w: 64, h: 64 }], Style::Moving { draft: LEVELS[2], remote: true })), "a small exact repaint does not restart the wait");
         assert_eq!(lossy.take().len(), 2);
         assert!(lossy.is_empty());
+    }
+
+    #[test]
+    fn a_refinement_sends_each_pixel_once() {
+        let mut lossy = LossyRegion::default();
+        let view = Rect { x: 0, y: 40, w: 1000, h: 600 };
+        for _ in 0..30 {
+            lossy.add(&plan(&[view], SHARP));
+        }
+        let rects = lossy.take();
+        assert_eq!(rects.iter().map(Rect::area).sum::<u64>(), view.area(), "thirty frames of the same view: its stripes once");
+        let mut stripes = Vec::new();
+        for r in [Rect { x: 0, y: 0, w: 400, h: 400 }, Rect { x: 200, y: 200, w: 400, h: 400 }, Rect { x: 900, y: 900, w: 400, h: 400 }] {
+            let pieces = plan(&[r], SHARP);
+            stripes.extend(pieces.iter().map(|p| p.rect));
+            lossy.add(&pieces);
+        }
+        let rects = lossy.take();
+        assert!(stripes.iter().all(|s| rects.iter().any(|r| contains(r, s))), "every lossy pixel is refined");
+        for (i, a) in rects.iter().enumerate() {
+            for b in &rects[i + 1..] {
+                assert!(!overlap(a, b), "no pixel twice: {a:?} {b:?}");
+            }
+        }
+        assert!(rects.len() < stripes.len(), "{rects:?}");
     }
 }
