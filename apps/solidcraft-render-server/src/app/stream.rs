@@ -244,7 +244,8 @@ impl Stream {
     /// renderer), then take every event that is there.
     fn wait(&mut self, rx: &Receiver<LoopEvent>) -> Option<End> {
         let refine = if self.visible { self.frames.refine_at() } else { None };
-        let deadline = [self.schedule.next_pass(), refine, self.ui.pictures.release_at()].into_iter().flatten().min();
+        let held = if self.visible { self.frames.held_until() } else { None };
+        let deadline = [self.schedule.next_pass(), refine, held, self.ui.pictures.release_at()].into_iter().flatten().min();
         let first = match deadline {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(event) => Some(event),
@@ -311,7 +312,7 @@ impl Stream {
             }
             HostMsg::Ack { seq, decode_ms } => {
                 log::debug!("frame {seq} on screen, decoded in {decode_ms} ms");
-                self.frames.ack();
+                self.frames.ack(seq, Instant::now());
             }
             HostMsg::Policy { read_only } => {
                 self.read_only.set(&mut self.ui.app, read_only);
