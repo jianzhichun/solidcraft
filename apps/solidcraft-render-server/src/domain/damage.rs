@@ -5,8 +5,13 @@
 
 /// Tile side, device pixels.
 pub const TILE: u32 = 64;
-/// More rectangles than this and one bounding rectangle is cheaper to send and to draw.
+/// More rectangles than this and fewer, larger ones are cheaper to send and to draw.
 pub const MAX_RECTS: usize = 32;
+/// Past [`MAX_RECTS`], one bounding rectangle per band of this many tile rows (256 px, the encoder's
+/// stripe): a view that moves stays one rectangle per band and the panels beside it, which did not
+/// change, are not sent again (one rectangle for the whole frame re-sent them, and drafted them
+/// for a page far away: 12-06, the browser's text blurred while the view was dragged).
+pub const BAND_TILES: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -110,7 +115,7 @@ impl Grid {
     }
 
     /// The changed tiles (`rows[ty][tx]`) as rectangles: runs along each tile row, then runs of
-    /// the same columns in consecutive rows merged; past [`MAX_RECTS`], their bounding rectangle.
+    /// the same columns in consecutive rows merged; past [`MAX_RECTS`], a bounding rectangle per band.
     pub fn rects(&self, rows: &[Vec<bool>]) -> Vec<Rect> {
         let mut done: Vec<Rect> = Vec::new();
         // Rectangles still growing downwards, by their tile columns.
@@ -134,10 +139,26 @@ impl Grid {
         }
         done.extend(open.into_iter().map(|(_, _, r)| r));
         if done.len() > MAX_RECTS {
-            let all = done.iter().skip(1).fold(done[0], |acc, r| acc.union(r));
-            return vec![all];
+            return self.bands(rows);
         }
         done
+    }
+
+    /// One rectangle per band of [`BAND_TILES`] tile rows: from its first to its last changed column.
+    fn bands(&self, rows: &[Vec<bool>]) -> Vec<Rect> {
+        let per = BAND_TILES.max(1) as usize;
+        let mut out = Vec::new();
+        for (band, chunk) in rows.chunks(per).enumerate() {
+            let changed = chunk.iter().flat_map(|row| row.iter().enumerate().filter(|(_, c)| **c).map(|(i, _)| i as u32));
+            let (lo, hi) = changed.fold((u32::MAX, 0), |(lo, hi), i| (lo.min(i), hi.max(i + 1)));
+            if lo >= hi {
+                continue;
+            }
+            let ty0 = (band * per) as u32;
+            let (x, y) = (lo * TILE, ty0 * TILE);
+            out.push(Rect { x, y, w: (hi * TILE).min(self.w) - x, h: ((ty0 + chunk.len() as u32) * TILE).min(self.h) - y });
+        }
+        out
     }
 
     /// The whole frame.
@@ -224,6 +245,23 @@ mod tests {
             }
         }
         assert_eq!(changes(grid, &prev, &next), vec![grid.full()]);
+    }
+
+    #[test]
+    fn a_moving_view_beside_still_panels_sends_the_view_alone() {
+        // panels 4 tiles wide on each side, a view between them changing in a scatter (no tiles merge)
+        let grid = Grid { w: 64 * 24, h: 64 * 8 + 20 };
+        let prev = vec![0u8; (grid.w * grid.h * 4) as usize];
+        let mut next = prev.clone();
+        for ty in 0..9 {
+            for k in 0..8 {
+                poke(&mut next, grid, (4 + 2 * k + ty % 2) * 64, (ty * 64).min(grid.h - 1));
+            }
+        }
+        let rects = changes(grid, &prev, &next);
+        assert_eq!(rects.len(), 3, "one per band of four tile rows: {rects:?}");
+        assert!(rects.iter().all(|r| r.x == 4 * 64 && r.x + r.w <= 20 * 64), "the panels are not in them: {rects:?}");
+        assert_eq!(rects.last().map(|r| r.y + r.h), Some(grid.h), "clipped to the frame");
     }
 
     /// Read-back rows are padded: compared and copied by row, the padding never counts, and
