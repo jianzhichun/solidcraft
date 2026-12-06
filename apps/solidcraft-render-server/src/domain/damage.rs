@@ -12,6 +12,9 @@ pub const MAX_RECTS: usize = 32;
 /// change, are not sent again (one rectangle for the whole frame re-sent them, and drafted them
 /// for a page far away: 12-06, the browser's text blurred while the view was dragged).
 pub const BAND_TILES: u32 = 4;
+/// Within a band, changed columns this many tiles apart or more stay separate rectangles (a pointer
+/// over a panel and the view changing in the same band do not take the still space between them).
+pub const GAP_TILES: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -144,21 +147,39 @@ impl Grid {
         done
     }
 
-    /// One rectangle per band of [`BAND_TILES`] tile rows: from its first to its last changed column.
+    /// Per band of [`BAND_TILES`] tile rows, a rectangle per run of changed columns (runs closer than
+    /// [`GAP_TILES`] joined); past `2 * MAX_RECTS` of those, one per band from its first to its last.
     fn bands(&self, rows: &[Vec<bool>]) -> Vec<Rect> {
         let per = BAND_TILES.max(1) as usize;
-        let mut out = Vec::new();
+        let mut by_band: Vec<(u32, Vec<(u32, u32)>)> = Vec::new();
         for (band, chunk) in rows.chunks(per).enumerate() {
-            let changed = chunk.iter().flat_map(|row| row.iter().enumerate().filter(|(_, c)| **c).map(|(i, _)| i as u32));
-            let (lo, hi) = changed.fold((u32::MAX, 0), |(lo, hi), i| (lo.min(i), hi.max(i + 1)));
-            if lo >= hi {
-                continue;
+            let cols = chunk.iter().map(Vec::len).max().unwrap_or(0);
+            let changed: Vec<u32> = (0..cols).filter(|&i| chunk.iter().any(|row| row.get(i).copied().unwrap_or(false))).map(|i| i as u32).collect();
+            let mut spans: Vec<(u32, u32)> = Vec::new();
+            for c in changed {
+                match spans.last_mut() {
+                    Some(last) if c - last.1 < GAP_TILES => last.1 = c + 1,
+                    _ => spans.push((c, c + 1)),
+                }
             }
-            let ty0 = (band * per) as u32;
-            let (x, y) = (lo * TILE, ty0 * TILE);
-            out.push(Rect { x, y, w: (hi * TILE).min(self.w) - x, h: ((ty0 + chunk.len() as u32) * TILE).min(self.h) - y });
+            if !spans.is_empty() {
+                by_band.push(((band * per) as u32, spans));
+            }
         }
-        out
+        if by_band.iter().map(|(_, s)| s.len()).sum::<usize>() > 2 * MAX_RECTS {
+            for (_, spans) in &mut by_band {
+                *spans = vec![(spans[0].0, spans[spans.len() - 1].1)];
+            }
+        }
+        let tiles = BAND_TILES;
+        by_band.into_iter()
+            .flat_map(|(ty0, spans)| {
+                spans.into_iter().map(move |(lo, hi)| {
+                    let (x, y) = (lo * TILE, ty0 * TILE);
+                    Rect { x, y, w: (hi * TILE).min(self.w) - x, h: ((ty0 + tiles) * TILE).min(self.h) - y }
+                })
+            })
+            .collect()
     }
 
     /// The whole frame.
@@ -262,6 +283,25 @@ mod tests {
         assert_eq!(rects.len(), 3, "one per band of four tile rows: {rects:?}");
         assert!(rects.iter().all(|r| r.x == 4 * 64 && r.x + r.w <= 20 * 64), "the panels are not in them: {rects:?}");
         assert_eq!(rects.last().map(|r| r.y + r.h), Some(grid.h), "clipped to the frame");
+    }
+
+    #[test]
+    fn a_band_changed_only_at_both_ends_does_not_take_the_space_between() {
+        let grid = Grid { w: 64 * 24, h: 64 * 8 };
+        let prev = vec![0u8; (grid.w * grid.h * 4) as usize];
+        let mut next = prev.clone();
+        // the first band scattered (past MAX_RECTS on its own), the second changed at its two ends only
+        for ty in 0..4 {
+            for k in 0..10 {
+                poke(&mut next, grid, (2 * k + ty % 2) * 64, ty * 64);
+            }
+        }
+        poke(&mut next, grid, 0, 5 * 64);
+        poke(&mut next, grid, 23 * 64, 6 * 64);
+        let rects = changes(grid, &prev, &next);
+        let second: Vec<&Rect> = rects.iter().filter(|r| r.y == 4 * 64).collect();
+        assert_eq!(second.len(), 2, "{rects:?}");
+        assert!(second.iter().map(|r| r.area()).sum::<u64>() <= 2 * 64 * 256, "two tiles wide in all: {second:?}");
     }
 
     /// Read-back rows are padded: compared and copied by row, the padding never counts, and
