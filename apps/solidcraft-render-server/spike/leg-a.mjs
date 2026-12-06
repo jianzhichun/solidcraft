@@ -173,11 +173,11 @@ function onMessage(h, payload) {
       marks.firstFrame ??= now()
       {
         const at = arrival(payload.length)
-        frames.push({ seq: h.seq, inputSeq: h.inputSeq, at, bytes: payload.length, full: h.full, rects: h.rects.length, codecs: h.rects.map((r) => r.codec), drafts: h.rects.filter((r) => r.ew < r.w).length, timing: h.timing })
+        frames.push({ seq: h.seq, inputSeq: h.inputSeq, at, bytes: payload.length, full: h.full, rects: h.rects.length, codecs: h.rects.map((r) => r.codec), drafts: h.rects.filter((r) => r.ew < r.w).length, rectList: h.rects.map((r) => `${r.codec}${r.ew < r.w ? '*' : ''}:${r.x},${r.y},${r.w}x${r.h}`), draftBox: h.rects.filter((r) => r.ew < r.w).reduce((b, r) => [Math.min(b[0], r.x), Math.min(b[1], r.y), Math.max(b[2], r.x + r.w), Math.max(b[3], r.y + r.h)], [Infinity, Infinity, 0, 0]), size: [h.w, h.h], timing: h.timing })
         if (LINK) setTimeout(() => send({ k: 'ack', seq: h.seq, decodeMs: 0 }), Math.max(0, at - now()))
         else send({ k: 'ack', seq: h.seq, decodeMs: 0 })
       }
-      if (opt.out && (h.seq === 1 || h.full)) {
+      if (opt.out && (h.seq === 1 || h.full || String(process.env.LEGA_DUMP_SEQS ?? '').split(',').includes(String(h.seq)))) {
         fs.mkdirSync(opt.out, { recursive: true })
         h.rects.forEach((r, i) => fs.writeFileSync(path.join(opt.out, `f${h.seq}-r${i}-${r.x}x${r.y}-${r.w}x${r.h}.${r.codec}`), payload.subarray(r.offset, r.offset + r.length)))
       }
@@ -482,9 +482,9 @@ function summary(code) {
     frames: frames.length,
     bytes: { total: frames.reduce((a, f) => a + f.bytes, 0), p50: pct(frames.map((f) => f.bytes), 50), max: Math.max(0, ...frames.map((f) => f.bytes)) },
     stageMsP50: { pass: stage('pass'), paint: stage('paint'), readback: stage('readback'), diff: stage('diff'), encode: stage('encode') },
-    drag: marks.dragFrom ? { frames: drag.length, after: inDrag.length - drag.length, fps: span ? (drag.length - 1) / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) }, bytesPerSecond: span ? Math.round(inDrag.reduce((a, f) => a + f.bytes, 0) / span) : null, drafted: inDrag.filter((f) => f.drafts > 0).length, ...dragStages(drag) } : undefined,
+    drag: marks.dragFrom ? { frames: drag.length, after: inDrag.length - drag.length, fps: span ? (drag.length - 1) / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) }, bytesPerSecond: span ? Math.round(inDrag.reduce((a, f) => a + f.bytes, 0) / span) : null, drafted: inDrag.filter((f) => f.drafts > 0).length, draftSample: inDrag.filter((f) => f.drafts > 0).slice(5, 8).map((f) => f.rectList.join(' ')), draftBoxes: [...new Set(inDrag.filter((f) => f.drafts > 0).map((f) => `${f.draftBox.join(',')} of ${f.size.join('x')}`))].slice(0, 8), ...dragStages(drag) } : undefined,
     link: LINK ?? undefined,
-    afterDrag: marks.dragFrom ? frames.filter((f) => f.at > (drag.at(-1)?.at ?? Infinity)).map((f) => ({ seq: f.seq, bytes: f.bytes, drafts: f.drafts, codecs: [...new Set(f.codecs)] })) : undefined,
+    afterDrag: marks.dragFrom ? frames.filter((f) => f.at > (drag.at(-1)?.at ?? Infinity)).map((f) => ({ seq: f.seq, ms: Math.round(f.at - marks.dragTo), bytes: f.bytes, drafts: f.drafts, codecs: [...new Set(f.codecs)] })) : undefined,
     openMs: marks.openMs,
     rssMb: marks.rssEnd,
     click: measured.some((m) => m.group === 'click') ? { target: marks.click, ...group(measured.filter((m) => m.group === 'click').map(timed)) } : undefined,

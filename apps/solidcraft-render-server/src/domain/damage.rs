@@ -147,6 +147,33 @@ impl Grid {
         done
     }
 
+    /// Each rectangle cut down to the pixels in it that changed (`prev` against `next`): a tile that
+    /// the moving view only touches at its edge does not carry the panel beside it (12-06: the
+    /// browser panel's icons beside the view were re-sent, and drafted, with every frame).
+    pub fn trim(&self, prev: &[u8], next: Pixels<'_>, rects: Vec<Rect>) -> Vec<Rect> {
+        let stride = self.w as usize * 4;
+        rects
+            .into_iter()
+            .filter_map(|r| {
+                let (a, b) = (r.x as usize * 4, (r.x + r.w) as usize * 4);
+                let mut bb: Option<(u32, u32, u32, u32)> = None;
+                for y in r.y..r.y + r.h {
+                    let old = prev.get(y as usize * stride..(y as usize + 1) * stride).unwrap_or_default();
+                    let (Some(o), Some(n)) = (old.get(a..b), next.row(y).get(a..b)) else { return Some(r) };
+                    if o == n {
+                        continue;
+                    }
+                    let differs = |i: &usize| o[i * 4..i * 4 + 4] != n[i * 4..i * 4 + 4];
+                    let px = r.w as usize;
+                    let (Some(first), Some(last)) = ((0..px).find(differs), (0..px).rev().find(differs)) else { continue };
+                    let (x0, x1) = (r.x + first as u32, r.x + last as u32 + 1);
+                    bb = Some(bb.map_or((x0, y, x1, y + 1), |(bx0, by0, bx1, _)| (bx0.min(x0), by0, bx1.max(x1), y + 1)));
+                }
+                bb.map(|(x0, y0, x1, y1)| Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+            })
+            .collect()
+    }
+
     /// Per band of [`BAND_TILES`] tile rows, a rectangle per run of changed columns (runs closer than
     /// [`GAP_TILES`] joined); past `2 * MAX_RECTS` of those, one per band from its first to its last.
     fn bands(&self, rows: &[Vec<bool>]) -> Vec<Rect> {
@@ -302,6 +329,28 @@ mod tests {
         let second: Vec<&Rect> = rects.iter().filter(|r| r.y == 4 * 64).collect();
         assert_eq!(second.len(), 2, "{rects:?}");
         assert!(second.iter().map(|r| r.area()).sum::<u64>() <= 2 * 64 * 256, "two tiles wide in all: {second:?}");
+    }
+
+    #[test]
+    fn a_rectangle_is_cut_down_to_the_pixels_that_changed() {
+        // a view from x = 250 changing; the panel left of it (x < 250) shares the tile column 192..256
+        let grid = Grid { w: 640, h: 256 };
+        let prev = vec![0u8; (grid.w * grid.h * 4) as usize];
+        let mut next = prev.clone();
+        for y in [70, 130, 200] {
+            for x in [250, 400, 639] {
+                poke(&mut next, grid, x, y);
+            }
+        }
+        let px = Pixels { data: &next, stride: grid.w as usize * 4, w: grid.w, h: grid.h };
+        let rows: Vec<Vec<bool>> = (0..grid.tiles_y()).map(|ty| grid.row_changes(&prev, px, ty)).collect();
+        let rects = grid.trim(&prev, px, grid.rects(&rows));
+        assert!(rects.iter().all(|r| r.x >= 250), "nothing left of the view: {rects:?}");
+        assert_eq!(rects.iter().map(|r| r.x).min(), Some(250), "the view's own edge: {rects:?}");
+        assert!(rects.iter().map(Rect::area).sum::<u64>() < 3 * 64 * 192, "less than the three tile columns: {rects:?}");
+        let mut sent = prev.clone();
+        px.copy_rects(&mut sent, &rects);
+        assert_eq!(sent, next, "the trimmed rectangles still carry every change");
     }
 
     /// Read-back rows are padded: compared and copied by row, the padding never counts, and

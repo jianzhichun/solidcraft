@@ -112,7 +112,7 @@ impl FrameStream {
             } else {
                 let prev = &*sent;
                 let rows: Vec<Vec<bool>> = (0..grid.tiles_y()).into_par_iter().map(|ty| grid.row_changes(prev, pixels, ty)).collect();
-                grid.rects(&rows)
+                grid.trim(prev, pixels, grid.rects(&rows))
             };
             pixels.copy_rects(sent, &rects);
             (rects, readback, ms(t))
