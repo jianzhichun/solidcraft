@@ -149,7 +149,10 @@ impl Grid {
 
     /// Each rectangle cut down to the pixels in it that changed (`prev` against `next`): a tile that
     /// the moving view only touches at its edge does not carry the panel beside it (12-06: the
-    /// browser panel's icons beside the view were re-sent, and drafted, with every frame).
+    /// browser panel's icons beside the view were re-sent, and drafted, with every frame). Each row is
+    /// compared whole first; only a row that differs is walked, from both ends to its first and last
+    /// changed pixel, so the worst case is about one more comparison of the rectangle. A rectangle with
+    /// nothing changed in it is dropped, never sent empty.
     pub fn trim(&self, prev: &[u8], next: Pixels<'_>, rects: Vec<Rect>) -> Vec<Rect> {
         let stride = self.w as usize * 4;
         rects
@@ -351,6 +354,17 @@ mod tests {
         let mut sent = prev.clone();
         px.copy_rects(&mut sent, &rects);
         assert_eq!(sent, next, "the trimmed rectangles still carry every change");
+    }
+
+    #[test]
+    fn a_rectangle_wholly_changed_stays_whole_and_one_with_nothing_changed_is_dropped() {
+        let grid = Grid { w: 200, h: 100 };
+        let prev = vec![0u8; (grid.w * grid.h * 4) as usize];
+        let next = vec![1u8; prev.len()];
+        let px = Pixels { data: &next, stride: grid.w as usize * 4, w: grid.w, h: grid.h };
+        assert_eq!(grid.trim(&prev, px, vec![grid.full()]), vec![grid.full()]);
+        let same = Pixels { data: &prev, stride: grid.w as usize * 4, w: grid.w, h: grid.h };
+        assert!(grid.trim(&prev, same, vec![grid.full(), Rect { x: 10, y: 10, w: 5, h: 5 }]).is_empty());
     }
 
     /// Read-back rows are padded: compared and copied by row, the padding never counts, and
