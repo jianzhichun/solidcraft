@@ -128,8 +128,11 @@ impl FrameStream {
         if full {
             self.lossy.clear();
         }
-        self.lossy.add(&pieces);
-        self.lossy_since = (!self.lossy.is_empty()).then(Instant::now);
+        if self.lossy.add(&pieces) {
+            self.lossy_since = Some(Instant::now());
+        } else if self.lossy.is_empty() {
+            self.lossy_since = None;
+        }
         let timing = FrameTiming { pass: pass_ms, paint: paint_ms, readback, diff, encode };
         Ok(Some(self.frame(size, input_seq, full, rects, timing, payload, true)))
     }

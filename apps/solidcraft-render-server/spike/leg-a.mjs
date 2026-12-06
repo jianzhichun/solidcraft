@@ -6,6 +6,7 @@
 //                  [--hz 120] [--idle-ms 60000] [--clicks 5] [--click-handle toolbar:solid.extrude] [--rounds 3]
 //                  [--type-handle ribbon:search] [--out DIR]
 //                  [--policy REASON] (read-only from the start: `policy {readOnly: REASON}`)
+//                  [--settle MS] (orbit: the wait after the release, default 500)
 //                  [--link RTT_MS,MBPS] (a page on another computer: each frame arrives after its bytes at MBPS on one
 //                  shared link plus RTT_MS, and is acknowledged then; latency includes both)
 //                  [--lang zh] [--answer-dir DIR] (a save ask is answered DIR/export-<ask>/<name>, as the host's staging place)
@@ -253,7 +254,7 @@ async function runOne(name) {
     input([{ e: 'button', x: cx + 200, y: cy, button: opt.button, pressed: false, mods }])
     marks.dragTo = now()
     marks.dragSeqTo = seq
-    await sleep(500)
+    await sleep(Number(opt.settle ?? 500))
     const after = { camera: (await control('ui.camera')).result, revision: (await control('document.revision')).result }
     marks.orbit = { before, after }
   } else if (name === 'edit') {
@@ -483,7 +484,7 @@ function summary(code) {
     stageMsP50: { pass: stage('pass'), paint: stage('paint'), readback: stage('readback'), diff: stage('diff'), encode: stage('encode') },
     drag: marks.dragFrom ? { frames: drag.length, after: inDrag.length - drag.length, fps: span ? (drag.length - 1) / span : null, latencyMs: { p50: pct(latency, 50), p95: pct(latency, 95) }, bytesPerSecond: span ? Math.round(inDrag.reduce((a, f) => a + f.bytes, 0) / span) : null, drafted: inDrag.filter((f) => f.drafts > 0).length, ...dragStages(drag) } : undefined,
     link: LINK ?? undefined,
-    afterDrag: marks.dragFrom ? frames.filter((f) => f.inputSeq > (marks.dragSeqTo ?? Infinity) || (f.at > (drag.at(-1)?.at ?? Infinity) && f.drafts === 0)).slice(-2).map((f) => ({ seq: f.seq, bytes: f.bytes, drafts: f.drafts, codecs: [...new Set(f.codecs)] })) : undefined,
+    afterDrag: marks.dragFrom ? frames.filter((f) => f.at > (drag.at(-1)?.at ?? Infinity)).map((f) => ({ seq: f.seq, bytes: f.bytes, drafts: f.drafts, codecs: [...new Set(f.codecs)] })) : undefined,
     openMs: marks.openMs,
     rssMb: marks.rssEnd,
     click: measured.some((m) => m.group === 'click') ? { target: marks.click, ...group(measured.filter((m) => m.group === 'click').map(timed)) } : undefined,

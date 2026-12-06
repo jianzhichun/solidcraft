@@ -77,13 +77,20 @@ pub struct LossyRegion {
 }
 
 impl LossyRegion {
-    pub fn add(&mut self, pieces: &[Piece]) {
+    /// Remember the lossy pieces; true when there were any (the quiet spell before the refinement
+    /// starts again). A frame of only exact pieces (a caret, a hover, a small animation) is not
+    /// a reason to wait longer: 12-06, a remote page kept its drafted view while one 64×64 corner
+    /// repainted ten times a second.
+    pub fn add(&mut self, pieces: &[Piece]) -> bool {
+        let before = self.rects.len();
         self.rects.extend(pieces.iter().filter(|p| p.codec == Codec::Jpeg).map(|p| p.rect));
+        let grew = self.rects.len() > before;
         // Bounded: past a few dozen, their union is as good.
         if self.rects.len() > 64 {
             let all = self.rects.iter().skip(1).fold(self.rects[0], |a, r| a.union(r));
             self.rects = vec![all];
         }
+        grew
     }
 
     pub fn is_empty(&self) -> bool {
@@ -132,9 +139,10 @@ mod tests {
     #[test]
     fn only_lossy_pieces_need_refining() {
         let mut lossy = LossyRegion::default();
-        lossy.add(&plan(&[Rect { x: 0, y: 0, w: 10, h: 10 }], SHARP));
+        assert!(!lossy.add(&plan(&[Rect { x: 0, y: 0, w: 10, h: 10 }], SHARP)));
         assert!(lossy.is_empty(), "raw pieces are exact");
-        lossy.add(&plan(&[Rect { x: 0, y: 0, w: 400, h: 400 }], SHARP));
+        assert!(lossy.add(&plan(&[Rect { x: 0, y: 0, w: 400, h: 400 }], SHARP)));
+        assert!(!lossy.add(&plan(&[Rect { x: 0, y: 0, w: 64, h: 64 }], Style::Moving { draft: LEVELS[2], remote: true })), "a small exact repaint does not restart the wait");
         assert_eq!(lossy.take().len(), 2);
         assert!(lossy.is_empty());
     }
