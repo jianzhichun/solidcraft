@@ -71,7 +71,7 @@ pub fn run(args: StreamArgs) -> i32 {
     let (tx, rx) = events::channel();
     let host_tx = tx.clone();
     let (outbox, writer) = match link::connect(args.addr, move |i| {
-        let _ = host_tx.send(LoopEvent::Host(i));
+        let _ = host_tx.send(LoopEvent::Host(i, Instant::now()));
     }) {
         Ok(link) => link,
         Err(e) => {
@@ -268,17 +268,17 @@ impl Stream {
     fn handle(&mut self, event: LoopEvent) -> Option<End> {
         match event {
             LoopEvent::Repaint(delay) => self.schedule.repaint_after(Instant::now(), delay),
-            LoopEvent::Host(Incoming::Msg(msg)) => return self.on_host(msg),
-            LoopEvent::Host(Incoming::Refused(refusal)) => {
+            LoopEvent::Host(Incoming::Msg(msg), at) => return self.on_host(msg, at),
+            LoopEvent::Host(Incoming::Refused(refusal), _) => {
                 log::error!("host broke the protocol: {}", refusal.message);
                 return Some(End { code: EXIT_PROTOCOL, last: Some(refusal.into_msg()) });
             }
-            LoopEvent::Host(Incoming::Closed(why)) => return Some(End::bye(EXIT_OK, ByeWhy::HostGone, Some(why))),
+            LoopEvent::Host(Incoming::Closed(why), _) => return Some(End::bye(EXIT_OK, ByeWhy::HostGone, Some(why))),
         }
         None
     }
 
-    fn on_host(&mut self, msg: HostMsg) -> Option<End> {
+    fn on_host(&mut self, msg: HostMsg, at: Instant) -> Option<End> {
         match msg {
             HostMsg::Input { seq, events } => {
                 let (events, dropped) = input::parse_events(&events);
@@ -312,7 +312,7 @@ impl Stream {
             }
             HostMsg::Ack { seq, decode_ms } => {
                 log::debug!("frame {seq} on screen, decoded in {decode_ms} ms");
-                self.frames.ack(seq, Instant::now());
+                self.frames.ack(seq, at, decode_ms);
             }
             HostMsg::Policy { read_only } => {
                 self.read_only.set(&mut self.ui.app, read_only);

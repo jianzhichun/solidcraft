@@ -28,8 +28,10 @@ pub const LEVELS: [Draft; 4] = [
     Draft { scale: 4, quality: 55 },
 ];
 
-/// Acks faster than this (smoothed): the page is on this computer, no budget, no drafts.
+/// Acks slower than this (smoothed, the page's decoding left out): the page is far; faster than
+/// `NEAR_MS` again: it is near (the gap keeps a link near 35 ms from switching every frame).
 const LOCAL_MS: f64 = 35.0;
+const NEAR_MS: f64 = 25.0;
 /// An ack slower than this: a coarser draft whatever the frame weighed.
 const SLOW_MS: f64 = 150.0;
 /// Bytes a second while the page is remote (12-06: about 1 MB/s).
@@ -57,6 +59,7 @@ pub struct Drafting {
     bytes: Option<f64>,
     /// The earliest the next frame may go out (the budget), while remote.
     next_at: Option<Instant>,
+    far: bool,
 }
 
 impl Drafting {
@@ -67,7 +70,7 @@ impl Drafting {
 
     /// The page acknowledges slowly: drafts, the budget, a lossy refinement.
     pub fn remote(&self) -> bool {
-        self.delay.is_some_and(|d| d > LOCAL_MS)
+        self.far
     }
 
     /// The earliest the next drafted frame may go out (`None`: now).
@@ -86,14 +89,17 @@ impl Drafting {
         }
     }
 
-    /// The page acknowledged frame `seq` at `at`.
-    pub fn acked(&mut self, seq: u64, at: Instant) {
+    /// The page acknowledged frame `seq` at `at` (when the ack came off the socket), having spent
+    /// `decode_ms` of it decoding.
+    pub fn acked(&mut self, seq: u64, at: Instant, decode_ms: f32) {
         let Some(i) = self.out.iter().position(|(s, ..)| *s == seq) else { return };
         let (_, sent, bytes, level) = self.out[i];
         self.out.drain(..=i);
         let Some(level) = level else { return };
-        let ms = at.saturating_duration_since(sent).as_secs_f64() * 1000.0;
-        self.delay = Some(self.delay.map_or(ms, |d| d * 0.7 + ms * 0.3));
+        let ms = (at.saturating_duration_since(sent).as_secs_f64() * 1000.0 - f64::from(decode_ms.max(0.0))).max(0.0);
+        let delay = self.delay.map_or(ms, |d| d * 0.7 + ms * 0.3);
+        self.delay = Some(delay);
+        self.far = if self.far { delay >= NEAR_MS } else { delay > LOCAL_MS };
         if level == self.level {
             self.bytes = Some(self.bytes.map_or(bytes as f64, |b| b * 0.7 + bytes as f64 * 0.3));
         }
@@ -148,7 +154,7 @@ mod tests {
             let seq = i as u64 + 1;
             at = t0 + Duration::from_millis(i as u64 * 200);
             d.sent(seq, at, bytes(d.draft().scale), true);
-            d.acked(seq, at + Duration::from_millis(*ms));
+            d.acked(seq, at + Duration::from_millis(*ms), 0.0);
         }
         at
     }
@@ -193,7 +199,7 @@ mod tests {
         let light = |_: u32| 10_000usize;
         let mut d = Drafting::default();
         run(&mut d, &[300], light);
-        run(&mut d, &[5; 12], light);
+        run(&mut d, &[5; 13], light);
         assert_eq!(d.draft(), LEVELS[0]);
         run(&mut d, &[300], light);
         assert_eq!(d.draft(), LEVELS[1]);
@@ -209,14 +215,34 @@ mod tests {
         let level = d.draft();
         let t = Instant::now();
         d.sent(1000, t, 2_000_000, false);
-        d.acked(1000, t + Duration::from_secs(2));
+        d.acked(1000, t + Duration::from_secs(2), 0.0);
         assert_eq!(d.draft(), level);
+    }
+
+    #[test]
+    fn the_page_decoding_a_large_frame_is_not_the_link() {
+        let mut d = Drafting::default();
+        let t = Instant::now();
+        d.sent(1, t, 2_000_000, true);
+        d.acked(1, t + Duration::from_millis(60), 55.0);
+        assert!(!d.remote(), "60 ms to the ack, 55 of them decoding: near");
+    }
+
+    #[test]
+    fn a_link_near_the_threshold_does_not_switch_every_frame() {
+        let mut d = Drafting::default();
+        run(&mut d, &[40, 40], |_| 10_000);
+        assert!(d.remote());
+        run(&mut d, &[30; 6], |_| 10_000);
+        assert!(d.remote(), "30 ms: between the thresholds, still far");
+        run(&mut d, &[5; 6], |_| 10_000);
+        assert!(!d.remote());
     }
 
     #[test]
     fn an_ack_for_an_unknown_frame_changes_nothing() {
         let mut d = Drafting::default();
-        d.acked(42, Instant::now());
+        d.acked(42, Instant::now(), 0.0);
         assert_eq!(d.draft(), LEVELS[0]);
     }
 }

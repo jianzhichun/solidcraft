@@ -18,6 +18,8 @@ pub const STRIPE_ROWS: u32 = 256;
 pub const REMOTE_REFINE_QUALITY: u8 = 90;
 /// Quiet time after which the JPEG-covered region is sent again losslessly.
 pub const REFINE_AFTER_MS: u64 = 200;
+/// Input that draws nothing new puts the refinement off by at most this long after the region last grew.
+pub const REFINE_AT_MOST_MS: u64 = 1_000;
 
 /// One image of a frame: where it goes and how it is encoded (`scale`, `quality`: JPEG only;
 /// the image is `1/scale` of the rectangle's size).
@@ -46,7 +48,7 @@ pub fn plan(rects: &[Rect], style: Style) -> Vec<Piece> {
             if remote { REMOTE_RAW_MAX_PIXELS } else { RAW_MAX_PIXELS },
             (Codec::Jpeg, draft.scale.max(1), draft.quality),
         ),
-        Style::Refine { jpeg: Some(q) } => (RAW_MAX_PIXELS, (Codec::Jpeg, 1, q)),
+        Style::Refine { jpeg: Some(q) } => (REMOTE_RAW_MAX_PIXELS, (Codec::Jpeg, 1, q)),
         Style::Refine { jpeg: None } => (RAW_MAX_PIXELS, (Codec::Png, 1, 0)),
     };
     let (codec, scale, quality) = big;
@@ -82,9 +84,9 @@ impl LossyRegion {
     /// a reason to wait longer: 12-06, a remote page kept its drafted view while one 64×64 corner
     /// repainted ten times a second.
     pub fn add(&mut self, pieces: &[Piece]) -> bool {
-        let mut grew = false;
+        let mut lossy = false;
         for r in pieces.iter().filter(|p| p.codec == Codec::Jpeg).map(|p| p.rect) {
-            grew = true;
+            lossy = true;
             // the same stripes come with every frame while the view moves: kept once
             if !self.rects.iter().any(|k| contains(k, &r)) {
                 self.rects.retain(|k| !contains(&r, k));
@@ -96,20 +98,21 @@ impl LossyRegion {
             let all = self.rects.iter().skip(1).fold(self.rects[0], |a, r| a.union(r));
             self.rects = vec![all];
         }
-        grew
+        lossy
     }
 
     pub fn is_empty(&self) -> bool {
         self.rects.is_empty()
     }
 
-    /// The region, each pixel once: overlapping rectangles merged into their union (a refinement
-    /// that sent one area once per frame that drew it weighed megabytes, 12-06).
+    /// The region, about each pixel once: two overlapping rectangles merged into their union when
+    /// that is no larger than both together (a refinement that sent one area once per frame that drew
+    /// it weighed megabytes, 12-06; a union of two rectangles that barely touch would be larger still).
     pub fn take(&mut self) -> Vec<Rect> {
         let mut rects = std::mem::take(&mut self.rects);
         let mut i = 0;
         while i < rects.len() {
-            match (i + 1..rects.len()).find(|&j| overlap(&rects[i], &rects[j])) {
+            match (i + 1..rects.len()).find(|&j| overlap(&rects[i], &rects[j]) && rects[i].union(&rects[j]).area() <= rects[i].area() + rects[j].area()) {
                 Some(j) => {
                     let other = rects.swap_remove(j);
                     rects[i] = rects[i].union(&other);
@@ -192,11 +195,13 @@ mod tests {
         }
         let rects = lossy.take();
         assert!(stripes.iter().all(|s| rects.iter().any(|r| contains(r, s))), "every lossy pixel is refined");
-        for (i, a) in rects.iter().enumerate() {
-            for b in &rects[i + 1..] {
-                assert!(!overlap(a, b), "no pixel twice: {a:?} {b:?}");
-            }
-        }
+        let sent: u64 = rects.iter().map(Rect::area).sum();
+        assert!(sent <= stripes.iter().map(Rect::area).sum::<u64>(), "never more than the pieces themselves: {rects:?}");
         assert!(rects.len() < stripes.len(), "{rects:?}");
+        // two that overlap by one pixel at a corner stay apart: their union would be twice their area
+        let mut lossy = LossyRegion::default();
+        lossy.add(&plan(&[Rect { x: 0, y: 0, w: 300, h: 300 }], Style::Refine { jpeg: Some(90) }));
+        lossy.add(&plan(&[Rect { x: 299, y: 299, w: 300, h: 300 }], Style::Refine { jpeg: Some(90) }));
+        assert!(lossy.take().iter().map(Rect::area).sum::<u64>() <= 2 * 90_000 + 2_000);
     }
 }

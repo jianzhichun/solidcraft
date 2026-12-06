@@ -13,7 +13,7 @@ use rayon::prelude::*;
 
 use crate::adapters::encode;
 use crate::adapters::readback::Readback;
-use crate::domain::codec::{self, LossyRegion, REFINE_AFTER_MS, REMOTE_REFINE_QUALITY, Style};
+use crate::domain::codec::{self, LossyRegion, REFINE_AFTER_MS, REFINE_AT_MOST_MS, REMOTE_REFINE_QUALITY, Style};
 use crate::domain::draft::Drafting;
 use crate::domain::damage::Grid;
 use crate::domain::geometry::FrameSize;
@@ -38,8 +38,10 @@ pub struct FrameStream {
     /// Painted since the last frame went out, held for lack of a credit.
     unsent: bool,
     lossy: LossyRegion,
-    /// When the region `lossy` holds was last added to or touched by input.
+    /// When the region `lossy` holds last grew.
     lossy_since: Option<Instant>,
+    /// When input last came while a refinement awaited (it waits a little longer, not for ever).
+    active_at: Option<Instant>,
     drafting: Drafting,
 }
 
@@ -49,9 +51,10 @@ impl FrameStream {
         self.need_full = true;
     }
 
-    pub fn ack(&mut self, seq: u64, now: Instant) {
+    /// The page drew frame `seq` (`at`: when its ack came off the socket; `decode_ms`: the page's own share).
+    pub fn ack(&mut self, seq: u64, at: Instant, decode_ms: f32) {
         self.credits.give_back();
-        self.drafting.acked(seq, now);
+        self.drafting.acked(seq, at, decode_ms);
     }
 
     /// A frame may go out now: a credit is left and the byte budget allows one.
@@ -75,7 +78,7 @@ impl FrameStream {
     /// Input arrived: refining now would be overwritten at once.
     pub fn activity(&mut self, now: Instant) {
         if !self.lossy.is_empty() {
-            self.lossy_since = Some(now);
+            self.active_at = Some(now);
         }
     }
 
@@ -143,7 +146,12 @@ impl FrameStream {
         if self.unsent || self.need_full || !self.credits.available() {
             return None;
         }
-        self.lossy_since.map(|t| t + Duration::from_millis(REFINE_AFTER_MS))
+        // input without a new lossy frame (a pointer moving over the view) puts it off, by at most a second
+        let quiet = Duration::from_millis(REFINE_AFTER_MS);
+        self.lossy_since.map(|t| {
+            let due = t + quiet;
+            self.active_at.map_or(due, |a| due.max((a + quiet).min(t + Duration::from_millis(REFINE_AT_MOST_MS))))
+        })
     }
 
     /// The region sent as JPEG, again as PNG from the true pixels of the last frame sent; no
