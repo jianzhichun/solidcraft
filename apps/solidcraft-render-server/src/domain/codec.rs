@@ -41,8 +41,12 @@ pub enum Style {
     Refine { jpeg: Option<u8> },
 }
 
-/// The pieces for `rects`.
+/// The pieces for `rects`. While the page is remote, a frame that changes a lot in all (more than [`RAW_MAX_PIXELS`] together)
+/// drafts its mid-size rectangles too: a whole view that moves arrives cut into many of them (the changed pixels trimmed, past 32
+/// rectangles one per band and run), and sent as PNG each they weighed 2.5 times the drafts of one rectangle (12-07, a node
+/// graph panned on a remote page). A frame that changes little keeps them exact.
 pub fn plan(rects: &[Rect], style: Style) -> Vec<Piece> {
+    let heavy = matches!(style, Style::Moving { remote: true, .. }) && rects.iter().map(Rect::area).sum::<u64>() > RAW_MAX_PIXELS;
     let (raw_max, big) = match style {
         Style::Moving { draft, remote } => (
             if remote { REMOTE_RAW_MAX_PIXELS } else { RAW_MAX_PIXELS },
@@ -58,7 +62,7 @@ pub fn plan(rects: &[Rect], style: Style) -> Vec<Piece> {
             out.push(Piece { rect: *r, codec: Codec::Rgba, scale: 1, quality: 0 });
             continue;
         }
-        if r.area() <= RAW_MAX_PIXELS {
+        if r.area() <= RAW_MAX_PIXELS && !heavy {
             out.push(Piece { rect: *r, codec: Codec::Png, scale: 1, quality: 0 });
             continue;
         }
@@ -150,6 +154,11 @@ mod tests {
         let pieces = plan(&[Rect { x: 0, y: 0, w: 30, h: 30 }, Rect { x: 0, y: 0, w: 200, h: 200 }, Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Moving { draft, remote: true });
         assert_eq!((pieces[0].codec, pieces[1].codec), (Codec::Rgba, Codec::Png), "16 KiB raw at most, the rest of the small ones PNG");
         assert!(pieces[2..].iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3 && p.quality == draft.quality));
+        // a frame that changes a lot in all drafts its mid-size rectangles too; one that changes little keeps them exact
+        let many: Vec<Rect> = (0..6).map(|i| Rect { x: i * 210, y: 0, w: 200, h: 200 }).collect();
+        assert!(plan(&many, Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3));
+        assert!(plan(&many[..1], Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Png));
+        assert!(plan(&many, Style::Moving { draft: LEVELS[0], remote: false }).iter().all(|p| p.codec == Codec::Png), "a page on this computer: unchanged");
         let refine = plan(&[Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Refine { jpeg: Some(REMOTE_REFINE_QUALITY) });
         assert!(refine.iter().all(|p| p.codec == Codec::Jpeg && p.scale == 1 && p.quality == REMOTE_REFINE_QUALITY));
     }

@@ -220,7 +220,7 @@ pub fn option_rows(ui: &mut egui::Ui, values: &mut Values) {
                 }
             }
             (OptionKind::Text { hint, .. }, Choice::Text(text)) => {
-                ui_kit::row(ui, spec.label, |ui| ui_kit::text_field_reserving(ui, text, hint, 0.0).1)
+                ui_kit::row(ui, spec.label, |ui| ui_kit::text_field_reserving(ui, text, solidcraft_ui_text::tr_label(hint), 0.0).1)
             }
             (OptionKind::Number { min, max, unit, .. }, Choice::Number(n)) => {
                 let suffix = if unit.is_empty() { String::new() } else { format!(" {unit}") };
