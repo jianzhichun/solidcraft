@@ -151,14 +151,16 @@ mod tests {
     #[test]
     fn a_remote_page_gets_drafted_stripes_and_squeezed_small_rectangles() {
         let draft = LEVELS[2];
-        let pieces = plan(&[Rect { x: 0, y: 0, w: 30, h: 30 }, Rect { x: 0, y: 0, w: 200, h: 200 }, Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Moving { draft, remote: true });
-        assert_eq!((pieces[0].codec, pieces[1].codec), (Codec::Rgba, Codec::Png), "16 KiB raw at most, the rest of the small ones PNG");
-        assert!(pieces[2..].iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3 && p.quality == draft.quality));
+        // a frame that changes little: 16 KiB raw at most, the rest of the small ones PNG
+        let light = plan(&[Rect { x: 0, y: 0, w: 30, h: 30 }, Rect { x: 0, y: 0, w: 200, h: 200 }], Style::Moving { draft, remote: true });
+        assert_eq!((light[0].codec, light[1].codec), (Codec::Rgba, Codec::Png));
+        let big = plan(&[Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Moving { draft, remote: true });
+        assert!(big.iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3 && p.quality == draft.quality));
         // a frame that changes a lot in all drafts its mid-size rectangles too; one that changes little keeps them exact
         let many: Vec<Rect> = (0..6).map(|i| Rect { x: i * 210, y: 0, w: 200, h: 200 }).collect();
         assert!(plan(&many, Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3));
         assert!(plan(&many[..1], Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Png));
-        assert!(plan(&many, Style::Moving { draft: LEVELS[0], remote: false }).iter().all(|p| p.codec == Codec::Png), "a page on this computer: unchanged");
+        assert!(plan(&many, Style::Moving { draft: LEVELS[0], remote: false }).iter().all(|p| p.codec == Codec::Rgba), "a page on this computer: unchanged (raw)");
         let refine = plan(&[Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Refine { jpeg: Some(REMOTE_REFINE_QUALITY) });
         assert!(refine.iter().all(|p| p.codec == Codec::Jpeg && p.scale == 1 && p.quality == REMOTE_REFINE_QUALITY));
     }
