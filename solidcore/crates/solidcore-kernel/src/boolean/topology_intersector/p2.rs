@@ -2241,12 +2241,6 @@ impl<O: ClassObject + SolutionObject + Ord> TopologyIntersector<O> {
             if self.ends_apart_and_unmated(k, brep, e1, e2)? {
                 continue;
             }
-            // Not upstream (PCBZ, pour regression after #20543): a definition whose two
-            // final edges stand apart relates nothing ([`TopologyIntersector::edges_stand_apart`]),
-            // whether or not either edge already has a mate.
-            if Self::edges_stand_apart(k, &*brep, e1, e2)? {
-                continue;
-            }
             self.relate(k, brep, t1, t2)?;
         }
         Ok(())
@@ -2311,78 +2305,6 @@ impl<O: ClassObject + SolutionObject + Ord> TopologyIntersector<O> {
             return Ok(false);
         }
         Ok(true)
-    }
-
-    /// Not upstream (PCBZ, pour regression after #20543): whether two edges, one of each
-    /// operand, cannot be one edge because each has an end vertex farther than twice the sum
-    /// of the two edges' tolerances from the other edge's curve over its interval. Every
-    /// point of an edge that is one with another lies within those tolerances of it, its end
-    /// vertices included, so a pair that is apart at an end of each is no coincidence.
-    ///
-    /// Such a pair comes from a definition whose source on one side is stale: a coincidence
-    /// found along a curve before its edges were split (a near-tangent cap ending on a
-    /// line's end within the edge tolerance, the line split at a crossing beside it) keeps
-    /// the old edge handle, the piece away from where it lies, and
-    /// `ProtoTopologyManager::update_edges` leaves it there when its midpoint drops onto
-    /// neither piece. Relating that pair mates one edge twice (`Relate`'s conflict) or two
-    /// edges at different places. Only a projection that succeeded decides; an undecided pair
-    /// is related as before.
-    ///
-    /// # Errors
-    ///
-    /// Those of the topology walks and the projections; [`SolidError::InvalidInput`] for
-    /// an unknown handle.
-    fn edges_stand_apart(k: &Kernel, brep: &impl IntersectorBrep<O>, e1: O, e2: O) -> Result<bool> {
-        if e1.class_kind() != ClassObjectKind::Edge
-            || e2.class_kind() != ClassObjectKind::Edge
-            || e1 == e2
-        {
-            return Ok(false);
-        }
-        let apart = 2.0 * (tol_of(brep, e1)? + tol_of(brep, e2)?);
-        if !(apart.is_finite() && apart > 0.0) {
-            return Ok(false);
-        }
-        Ok(Self::end_off_edge(k, brep, e1, e2, apart)?
-            && Self::end_off_edge(k, brep, e2, e1, apart)?)
-    }
-
-    /// Whether an end vertex of edge `from` is proved farther than `apart` from edge
-    /// `onto`'s curve over its interval (a projection that did not converge proves nothing).
-    fn end_off_edge(
-        k: &Kernel,
-        brep: &impl IntersectorBrep<O>,
-        from: O,
-        onto: O,
-        apart: f64,
-    ) -> Result<bool> {
-        let curve = brep
-            .edge_curve(onto)
-            .ok_or(invalid(OP_SET_RELS, "edge handle is unknown"))?;
-        let curve = curve_of(brep, curve)?;
-        let interval = brep
-            .edge_interval(onto)
-            .ok_or(invalid(OP_SET_RELS, "edge handle is unknown"))?;
-        let Some(start) = brep.edge_start_vertex(from)? else {
-            return Ok(false);
-        };
-        let end = brep.edge_other_vertex(from, Some(start))?;
-        for v in std::iter::once(start).chain(end) {
-            let p = brep.vertex_point(v)?;
-            let dropped = curve.drop_point(
-                k,
-                &interval,
-                p,
-                None,
-                apart,
-                None,
-                SolverOperation::Minimize,
-            )?;
-            if dropped.success && dropped.distance.is_finite() && dropped.distance > apart {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     /// Not upstream (#16937): whether the edge `e1` of the B-rep and the edge `e2` of the
