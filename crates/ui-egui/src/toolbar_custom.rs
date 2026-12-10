@@ -387,14 +387,14 @@ pub(crate) fn panel_lists_for(app: &SolveApp, tab: &str) -> PanelLists {
     let mut lists = shared_panel_lists(tab, app.preferences.legacy_surface_toolbar).as_ref().clone();
     // A host that runs the editor (`embed_editor`) draws no File menu: the Insert tab's Files panel offers Export
     // after the inserts it shows, as a promoted button (it asks where to save: toolbar::start_export).
-    if app.embed_editor && tab == "INSERT" {
-        if let Some((_, cmds, promote)) = lists.iter_mut().find(|(p, ..)| *p == "FILES")
-            && let Some(export) = solidcraft_engine::find_command("file.export")
-            && !cmds.iter().any(|c| c.id == export.id)
-        {
-            cmds.insert((*promote).min(cmds.len()), export);
-            *promote += 1;
-        }
+    if app.embed_editor
+        && tab == "INSERT"
+        && let Some((_, cmds, promote)) = lists.iter_mut().find(|(p, ..)| *p == "FILES")
+        && let Some(export) = solidcraft_engine::find_command("file.export")
+        && !cmds.iter().any(|c| c.id == export.id)
+    {
+        cmds.insert((*promote).min(cmds.len()), export);
+        *promote += 1;
     }
     lists
 }
