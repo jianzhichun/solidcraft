@@ -123,6 +123,8 @@ const ALLOW: &[(&str, &str, &str)] = &[
     ("config.update_from_design", "", "Update From Design: a configuration row's values from the design (0.46)"),
     // 0.59: a named selection's Update row and the overhang report, both of the design, not of the program
     ("named_selection.update", "", "Update Named Selection: a design's own saved selection"),
+    // the same row painted as `namedselection:0:update`, under the design's name
+    ("namedselection:0:update", "Button:", "a named selection's Update row, of the design"),
     ("保存为命名选择", "", "the named selection's right-click row that updates it"),
     ("inspect.overhang.report", "", "an overhang report of the design (print analysis), not a problem report"),
 ];
