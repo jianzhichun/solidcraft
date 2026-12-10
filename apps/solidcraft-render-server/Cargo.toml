@@ -11,7 +11,12 @@ workspace = true
 
 # The same engine features as the desktop app (apps/solidcraft), so the UI behaves the same.
 [features]
-default = ["raytrace-cpu", "bundled-render-library", "profile"]
+# 0.59: the workspace takes the engine without its defaults and each app turns its kernel on, as
+# apps/solidcraft does (no usage statistics here: the host counts nothing of ours)
+default = ["raytrace-cpu", "bundled-render-library", "profile", "mesh-convert", "cadir", "solidcore"]
+solidcore = ["solidcraft-engine/solidcore"]
+mesh-convert = ["solidcraft-engine/mesh-convert"]
+cadir = ["solidcraft-engine/cadir"]
 bundled-render-library = ["solidcraft-engine/bundled-render-library"]
 raytrace-cpu = ["solidcraft-engine/raytrace-cpu"]
 profile = ["solidcraft-engine/profile"]
