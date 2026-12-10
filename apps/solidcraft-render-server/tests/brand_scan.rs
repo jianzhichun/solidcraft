@@ -121,6 +121,10 @@ const ALLOW: &[(&str, &str, &str)] = &[
     ("sketch.update_references", "", "Refresh sketch references after their source changes; not an application update"),
     ("note.update", "", "a note's text"),
     ("config.update_from_design", "", "Update From Design: a configuration row's values from the design (0.46)"),
+    // 0.59: a named selection's Update row and the overhang report, both of the design, not of the program
+    ("named_selection.update", "", "Update Named Selection: a design's own saved selection"),
+    ("保存为命名选择", "", "the named selection's right-click row that updates it"),
+    ("inspect.overhang.report", "", "an overhang report of the design (print analysis), not a problem report"),
 ];
 
 /// Handle prefixes that are a kind of widget, not an entry: `ui_kit::Text::Report` is a dialog's
