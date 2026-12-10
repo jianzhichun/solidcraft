@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 // `crates/ui-egui/src/lib.rs:201` re-exports the private module's type.
-use solidcraft_ui_egui::{FilePickerFuture, Services};
+use solidcraft_ui_egui::{FilePickerFuture, OpenFilter, Services};
 
 use crate::domain::wire::ServerMsg;
 
@@ -56,7 +56,12 @@ impl Asks {
         let (open, file, save) = (self.clone(), self.clone(), self.clone());
         let (send_open, send_file, send_save) = (send.clone(), send.clone(), send);
         Services {
-            pick_open: Some(Box::new(move |exts: &[&str]| open.ask(&*send_open, |ask| ServerMsg::AskOpen { ask, exts: owned(exts) }))),
+            // 0.59: the Open asks by groups of file kinds (each with its label); the host's chooser takes
+            // their extensions together, and none (designs, CAD files, meshes) as every kind it opens
+            pick_open: Some(Box::new(move |groups: &[OpenFilter]| {
+                let exts: Vec<String> = groups.iter().flat_map(|g| g.extensions.iter().cloned()).collect();
+                open.ask(&*send_open, |ask| ServerMsg::AskOpen { ask, exts })
+            })),
             // One kind of file (the agent chat's attachments): the host offers the same chooser.
             pick_file: Some(Box::new(move |_label: &str, exts: &[&str]| file.ask(&*send_file, |ask| ServerMsg::AskOpen { ask, exts: owned(exts) }))),
             pick_save: Some(Box::new(move |name: &str, exts: &[&str]| {
