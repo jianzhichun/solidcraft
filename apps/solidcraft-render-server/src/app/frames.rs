@@ -14,8 +14,8 @@ use rayon::prelude::*;
 use crate::adapters::encode;
 use crate::adapters::readback::Readback;
 use crate::domain::codec::{self, LossyRegion, REFINE_AFTER_MS, REFINE_AT_MOST_MS, REMOTE_REFINE_QUALITY, Style};
-use crate::domain::draft::Drafting;
 use crate::domain::damage::Grid;
+use crate::domain::draft::Drafting;
 use crate::domain::geometry::FrameSize;
 use crate::domain::pacing::Credits;
 use crate::domain::wire::{FrameRect, FrameTiming, ServerMsg};
@@ -175,7 +175,16 @@ impl FrameStream {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn frame(&mut self, size: &FrameSize, input_seq: u64, full: bool, rects: Vec<FrameRect>, timing: FrameTiming, payload: Vec<u8>, drafted: bool) -> Outgoing {
+    fn frame(
+        &mut self,
+        size: &FrameSize,
+        input_seq: u64,
+        full: bool,
+        rects: Vec<FrameRect>,
+        timing: FrameTiming,
+        payload: Vec<u8>,
+        drafted: bool,
+    ) -> Outgoing {
         self.credits.spend();
         self.seq += 1;
         self.drafting.sent(self.seq, Instant::now(), payload.len(), drafted);

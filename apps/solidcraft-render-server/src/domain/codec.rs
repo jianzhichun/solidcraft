@@ -48,10 +48,9 @@ pub enum Style {
 pub fn plan(rects: &[Rect], style: Style) -> Vec<Piece> {
     let heavy = matches!(style, Style::Moving { remote: true, .. }) && rects.iter().map(Rect::area).sum::<u64>() > RAW_MAX_PIXELS;
     let (raw_max, big) = match style {
-        Style::Moving { draft, remote } => (
-            if remote { REMOTE_RAW_MAX_PIXELS } else { RAW_MAX_PIXELS },
-            (Codec::Jpeg, draft.scale.max(1), draft.quality),
-        ),
+        Style::Moving { draft, remote } => {
+            (if remote { REMOTE_RAW_MAX_PIXELS } else { RAW_MAX_PIXELS }, (Codec::Jpeg, draft.scale.max(1), draft.quality))
+        }
         Style::Refine { jpeg: Some(q) } => (REMOTE_RAW_MAX_PIXELS, (Codec::Jpeg, 1, q)),
         Style::Refine { jpeg: None } => (RAW_MAX_PIXELS, (Codec::Png, 1, 0)),
     };
@@ -116,7 +115,9 @@ impl LossyRegion {
         let mut rects = std::mem::take(&mut self.rects);
         let mut i = 0;
         while i < rects.len() {
-            match (i + 1..rects.len()).find(|&j| overlap(&rects[i], &rects[j]) && rects[i].union(&rects[j]).area() <= rects[i].area() + rects[j].area()) {
+            match (i + 1..rects.len())
+                .find(|&j| overlap(&rects[i], &rects[j]) && rects[i].union(&rects[j]).area() <= rects[i].area() + rects[j].area())
+            {
                 Some(j) => {
                     let other = rects.swap_remove(j);
                     rects[i] = rects[i].union(&other);
@@ -160,7 +161,10 @@ mod tests {
         let many: Vec<Rect> = (0..6).map(|i| Rect { x: i * 210, y: 0, w: 200, h: 200 }).collect();
         assert!(plan(&many, Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Jpeg && p.scale == 3));
         assert!(plan(&many[..1], Style::Moving { draft, remote: true }).iter().all(|p| p.codec == Codec::Png));
-        assert!(plan(&many, Style::Moving { draft: LEVELS[0], remote: false }).iter().all(|p| p.codec == Codec::Rgba), "a page on this computer: unchanged (raw)");
+        assert!(
+            plan(&many, Style::Moving { draft: LEVELS[0], remote: false }).iter().all(|p| p.codec == Codec::Rgba),
+            "a page on this computer: unchanged (raw)"
+        );
         let refine = plan(&[Rect { x: 0, y: 0, w: 900, h: 300 }], Style::Refine { jpeg: Some(REMOTE_REFINE_QUALITY) });
         assert!(refine.iter().all(|p| p.codec == Codec::Jpeg && p.scale == 1 && p.quality == REMOTE_REFINE_QUALITY));
     }
@@ -184,7 +188,10 @@ mod tests {
         assert!(!lossy.add(&plan(&[Rect { x: 0, y: 0, w: 10, h: 10 }], SHARP)));
         assert!(lossy.is_empty(), "raw pieces are exact");
         assert!(lossy.add(&plan(&[Rect { x: 0, y: 0, w: 400, h: 400 }], SHARP)));
-        assert!(!lossy.add(&plan(&[Rect { x: 0, y: 0, w: 64, h: 64 }], Style::Moving { draft: LEVELS[2], remote: true })), "a small exact repaint does not restart the wait");
+        assert!(
+            !lossy.add(&plan(&[Rect { x: 0, y: 0, w: 64, h: 64 }], Style::Moving { draft: LEVELS[2], remote: true })),
+            "a small exact repaint does not restart the wait"
+        );
         assert_eq!(lossy.take().len(), 2);
         assert!(lossy.is_empty());
     }
