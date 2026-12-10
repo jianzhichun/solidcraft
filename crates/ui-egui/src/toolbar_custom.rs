@@ -384,7 +384,19 @@ pub(crate) fn shared_panel_lists(tab: &str, legacy_surface: bool) -> std::sync::
 
 /// The Surface layout is selectable without invalidating the other tabs' cached lists.
 pub(crate) fn panel_lists_for(app: &SolveApp, tab: &str) -> PanelLists {
-    shared_panel_lists(tab, app.preferences.legacy_surface_toolbar).as_ref().clone()
+    let lists = shared_panel_lists(tab, app.preferences.legacy_surface_toolbar).as_ref().clone();
+    // A host that runs the editor (`embed_editor`) draws no File menu: the Insert tab's Files panel offers Export
+    // after the inserts it shows, as a promoted button (it asks where to save: toolbar::start_export).
+    if app.embed_editor && tab == "INSERT" {
+        if let Some((_, cmds, promote)) = lists.iter_mut().find(|(p, ..)| *p == "FILES")
+            && let Some(export) = solidcraft_engine::find_command("file.export")
+            && !cmds.iter().any(|c| c.id == export.id)
+        {
+            cmds.insert((*promote).min(cmds.len()), export);
+            *promote += 1;
+        }
+    }
+    lists
 }
 
 /// [`panel_lists`] worked out from the registry.
